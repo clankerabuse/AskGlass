@@ -2,6 +2,7 @@
 
 #include "bridge.h"
 #include "capture.h"
+#include "detect.h" // EXPERIMENT object-detection — remove with detect.* to drop feature
 #include "lasso.h"
 #include "provider.h"
 #include "secrets.h"
@@ -20,6 +21,9 @@
 #include <QUrl>
 #include <QUuid>
 #include <QtConcurrent>
+
+#include <algorithm>
+#include <cmath>
 
 Backend::Backend(QObject *parent) : QObject(parent)
 {
@@ -350,8 +354,9 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
 
 void Backend::captureAndFinalize(qreal overlayWidth, qreal overlayHeight)
 {
-    if (!m_overlayVisible || !m_capturing || m_points.size() < 3) {
+    if (!m_overlayVisible || !m_capturing || (!m_smartClick && m_points.size() < 3)) {
         m_capturing = false;
+        m_smartClick = false;
         emit capturingChanged();
         clearPreview();
         return;
@@ -380,6 +385,21 @@ void Backend::captureAndFinalize(qreal overlayWidth, qreal overlayHeight)
             }
             m_freeze = capture.image;
             ++m_freezeToken;
+
+            if (m_smartClick) {
+                // Run GrabCut on the GUI thread (needs OpenCV mats); keep it after grim returns.
+                if (!applySmartClickSelection(m_pendingOverlayWidth, m_pendingOverlayHeight)) {
+                    m_capturing = false;
+                    m_smartClick = false;
+                    m_points.clear();
+                    emit capturingChanged();
+                    emit strokeChanged();
+                    clearPreview();
+                    return;
+                }
+                m_smartClick = false;
+            }
+
             m_capturing = false;
             emit capturingChanged();
             finalizeSelection(m_pendingOverlayWidth, m_pendingOverlayHeight);
@@ -406,6 +426,53 @@ static void setRectPoints(QVector<QPointF> *points, const QRectF &rect)
     points->append(rect.topLeft());
 }
 
+bool Backend::applySmartClickSelection(qreal overlayWidth, qreal overlayHeight)
+{
+    if (m_freeze.isNull())
+        return false;
+
+    const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
+    const qreal sx = m_freeze.width() / std::max<qreal>(1.0, ow);
+    const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
+    const QPoint clickImage(qRound(m_clickOverlay.x() * sx), qRound(m_clickOverlay.y() * sy));
+
+    // 1) OpenCV GrabCut object under the click.
+    const ObjectDetectResult detected = detectObjectAt(m_freeze, clickImage);
+    if (detected.ok()) {
+        m_points.clear();
+        if (detected.contour.size() >= 3) {
+            for (const QPointF &p : detected.contour)
+                m_points.append(QPointF(p.x() / sx, p.y() / sy));
+        } else {
+            const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
+                                     detected.bounds.width() / sx, detected.bounds.height() / sy);
+            setRectPoints(&m_points, overlayRect);
+        }
+        emit strokeChanged();
+        setError({});
+        return true;
+    }
+
+    // 2) Fallback: Hyprland window under the pointer.
+    const WindowPick pick = windowUnderCursor();
+    if (pick.ok()) {
+        QRectF rect = pick.rect;
+        rect.adjust(4, 4, -4, -4);
+        if (rect.width() < 24 || rect.height() < 24)
+            rect = pick.rect;
+        setRectPoints(&m_points, rect);
+        emit strokeChanged();
+        setError({});
+        return true;
+    }
+
+    setError(detected.error.isEmpty()
+                 ? (pick.error.isEmpty() ? tr("Circle something, or click an object.") : pick.error)
+                 : detected.error);
+    return false;
+}
+
 void Backend::endStroke(qreal overlayWidth, qreal overlayHeight)
 {
     m_drawing = false;
@@ -418,28 +485,10 @@ void Backend::endStroke(qreal overlayWidth, qreal overlayHeight)
                            || strokePathLength(m_points) < 28.0
                            || (bounds.width() < 12.0 && bounds.height() < 12.0);
 
+    m_smartClick = false;
     if (clickLike) {
-        // Single click / tiny scribble → pick the Hyprland window under the pointer.
-        const WindowPick pick = windowUnderCursor();
-        if (!pick.ok()) {
-            m_points.clear();
-            emit strokeChanged();
-            setError(pick.error.isEmpty() ? tr("Circle something, or click a window.") : pick.error);
-            clearPreview();
-            return;
-        }
-        QRectF rect = pick.rect;
-        if (overlayWidth > 1 && overlayHeight > 1 && pick.rect.isValid()) {
-            // pick.rect is already monitor-local; scale if overlay size differs.
-            // Usually 1:1 with the active screen.
-        }
-        // Inset slightly so chrome/borders aren't the whole crop.
-        rect.adjust(4, 4, -4, -4);
-        if (rect.width() < 24 || rect.height() < 24)
-            rect = pick.rect;
-        setRectPoints(&m_points, rect);
-        emit strokeChanged();
-        setError({});
+        m_smartClick = true;
+        m_clickOverlay = m_points.isEmpty() ? QPointF() : m_points.first();
     } else if (m_points.size() < 3) {
         clearPreview();
         return;

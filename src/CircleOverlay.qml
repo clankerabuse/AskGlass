@@ -309,7 +309,7 @@ Window {
 
                 Text {
                     text: backend.drawing ? qsTr("Release to select")
-                          : (backend.error.length ? backend.error : qsTr("Circle or click a window…"))
+                          : (backend.error.length ? backend.error : qsTr("Circle, or click an object…"))
                     color: "#F2F2F7"
                     font.pixelSize: 12
                     font.weight: Font.Medium

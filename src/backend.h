@@ -125,6 +125,7 @@ private:
     void clearPreview();
     void finalizeSelection(qreal overlayWidth, qreal overlayHeight);
     void captureAndFinalize(qreal overlayWidth, qreal overlayHeight);
+    bool applySmartClickSelection(qreal overlayWidth, qreal overlayHeight);
     QString credentialForRequests(QString *error = nullptr) const;
 
     AppSettings m_settings;
@@ -146,10 +147,12 @@ private:
     bool m_signingIn = false;
     bool m_drawing = false;
     bool m_capturing = false;
+    bool m_smartClick = false; // EXPERIMENT: click → object detect
     int m_freezeToken = 0;
     int m_previewToken = 0;
     qreal m_panelX = 0;
     qreal m_panelY = 0;
     qreal m_pendingOverlayWidth = 0;
     qreal m_pendingOverlayHeight = 0;
+    QPointF m_clickOverlay;
 };
