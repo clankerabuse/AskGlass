@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GlassAsk
+Comment=Circle a screen region and ask your own model about it
+Exec=glassask
+Icon=glassask
+Terminal=false
+Categories=Utility;TrayIcon;
+StartupWMClass=glassask
