@@ -34,13 +34,24 @@ Install into the launcher:
 ./bin/install
 ```
 
-## Hyprland bind
+## Hotkey
+
+GlassAsk's default binding is **`SUPER + SHIFT + PRINT`** — `./bin/install` wires it
+up for you, and you can re-run it on its own any time:
+
+```sh
+./bin/install-bind          # idempotent; refuses to clobber an existing bind
+./bin/install-bind --force  # add ours even if that key is already taken
+```
+
+It appends this line to `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
 ```
 
-(`SUPER + PRINT` stays Omarchy’s color picker.)
+(`SUPER + PRINT` stays Omarchy’s color picker.) Point the key somewhere else by
+editing that line; `install-bind` will not touch an existing GlassAsk bind.
 
 ## Use it
 

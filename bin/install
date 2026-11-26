@@ -4,4 +4,6 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 "$ROOT/bin/build"
 cd "$ROOT/pkgbuild"
-exec makepkg -fsi "$@"
+makepkg -fsi "$@"
+# Bind the default hotkey for the invoking user (makepkg already ran as root).
+"$ROOT/bin/install-bind"

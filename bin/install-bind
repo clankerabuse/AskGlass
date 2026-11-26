@@ -1,0 +1,63 @@
+#!/bin/sh
+# Wire GlassAsk's default hotkey into the user's Hyprland config.
+#
+# Idempotent: if a GlassAsk bind already exists, or the key is already bound to
+# something else, nothing is written. Run with --force to add ours anyway.
+set -eu
+
+KEY="SUPER + SHIFT + PRINT"
+CONF_KEY="SUPER SHIFT, PRINT"
+LABEL="GlassAsk"
+COMMAND="glassask circle"
+FORCE=0
+[ "${1:-}" = "--force" ] && FORCE=1
+
+HYPR_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+LUA_CONF="$HYPR_DIR/bindings.lua"
+CONF="$HYPR_DIR/hyprland.conf"
+
+reload() {
+    command -v hyprctl >/dev/null 2>&1 && hyprctl reload >/dev/null 2>&1 || true
+}
+
+if [ -f "$LUA_CONF" ]; then
+    if grep -q 'glassask circle' "$LUA_CONF"; then
+        echo "glassask: GlassAsk is already bound in $LUA_CONF — leaving it alone."
+        exit 0
+    fi
+    if grep -q 'SUPER + SHIFT + PRINT' "$LUA_CONF" && [ "$FORCE" -eq 0 ]; then
+        echo "glassask: $KEY is already bound to something else in $LUA_CONF."
+        echo "glassask: edit that line, or re-run with --force to add ours too."
+        exit 1
+    fi
+    {
+        printf '\n-- GlassAsk: circle-to-ask. Added by bin/install-bind.\n'
+        printf 'o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
+    } >>"$LUA_CONF"
+    echo "glassask: bound $KEY to \"$COMMAND\" in $LUA_CONF"
+    reload
+    exit 0
+fi
+
+if [ -f "$CONF" ]; then
+    if grep -q 'glassask circle' "$CONF"; then
+        echo "glassask: GlassAsk is already bound in $CONF — leaving it alone."
+        exit 0
+    fi
+    if grep -Eq "^[[:space:]]*bind[a-z]*[[:space:]]*=[[:space:]]*${CONF_KEY}," "$CONF" && [ "$FORCE" -eq 0 ]; then
+        echo "glassask: $KEY is already bound to something else in $CONF."
+        echo "glassask: edit that line, or re-run with --force to add ours too."
+        exit 1
+    fi
+    {
+        printf '\n# GlassAsk: circle-to-ask. Added by bin/install-bind.\n'
+        printf 'bind = %s, exec, %s\n' "$CONF_KEY" "$COMMAND"
+    } >>"$CONF"
+    echo "glassask: bound $KEY to \"$COMMAND\" in $CONF"
+    reload
+    exit 0
+fi
+
+echo "glassask: no Hyprland config found under $HYPR_DIR; add this yourself:"
+printf '  o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
+exit 1
