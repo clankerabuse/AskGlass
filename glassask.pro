@@ -7,12 +7,15 @@ TEMPLATE = app
 
 # Layer-shell overlay on Wayland (Omarchy / Hyprland).
 LIBS += -lLayerShellQtInterface
-INCLUDEPATH += /usr/include
+# EXPERIMENT object-detection (OpenCV). Drop these + detect.* to remove.
+LIBS += -lopencv_saliency -lopencv_ximgproc -lopencv_geometry -lopencv_imgproc -lopencv_imgcodecs -lopencv_core
+INCLUDEPATH += /usr/include /usr/include/opencv5
 
 HEADERS += \
     src/backend.h \
     src/bridge.h \
     src/capture.h \
+    src/detect.h \
     src/lasso.h \
     src/provider.h \
     src/secrets.h \
@@ -25,6 +28,7 @@ SOURCES += \
     src/backend.cpp \
     src/bridge.cpp \
     src/capture.cpp \
+    src/detect.cpp \
     src/lasso.cpp \
     src/provider.cpp \
     src/secrets.cpp \

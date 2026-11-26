@@ -32,6 +32,8 @@ class Backend : public QObject {
     Q_PROPERTY(bool supportsOAuth READ supportsOAuth NOTIFY settingsChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString answer READ answer NOTIFY answerChanged)
+    Q_PROPERTY(QVariantList chatMessages READ chatMessages NOTIFY chatChanged)
+    Q_PROPERTY(bool chatOpen READ chatOpen NOTIFY chatChanged)
     Q_PROPERTY(QString provider READ provider WRITE setProvider NOTIFY settingsChanged)
     Q_PROPERTY(QString model READ model WRITE setModel NOTIFY settingsChanged)
     Q_PROPERTY(QString customBaseUrl READ customBaseUrl WRITE setCustomBaseUrl NOTIFY settingsChanged)
@@ -65,6 +67,8 @@ public:
     bool supportsOAuth() const { return m_settings.supportsOAuth(); }
     QString error() const { return m_error; }
     QString answer() const { return m_answer; }
+    QVariantList chatMessages() const { return m_chat; }
+    bool chatOpen() const { return !m_chat.isEmpty() || !m_answer.isEmpty() || m_streaming; }
     QString provider() const { return m_settings.provider; }
     QString model() const { return m_settings.model; }
     QString customBaseUrl() const { return m_settings.customBaseUrl; }
@@ -105,6 +109,8 @@ public:
     Q_INVOKABLE void copyAnswer();
     Q_INVOKABLE QString checkJson() const;
     Q_INVOKABLE void configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboard = true);
+    Q_INVOKABLE void setOverlayInputRegion(QObject *windowObject, bool clipToRect, qreal x = 0, qreal y = 0,
+                                           qreal w = 0, qreal h = 0);
     Q_INVOKABLE void requestQuit();
 
 signals:
@@ -113,6 +119,7 @@ signals:
     void helpChanged();
     void errorChanged();
     void answerChanged();
+    void chatChanged();
     void modelsChanged();
     void strokeChanged();
     void selectionChanged();
@@ -125,6 +132,8 @@ private:
     void clearPreview();
     void finalizeSelection(qreal overlayWidth, qreal overlayHeight);
     void captureAndFinalize(qreal overlayWidth, qreal overlayHeight);
+    bool applySmartClickSelection(qreal overlayWidth, qreal overlayHeight);
+    void refineLassoSelection(qreal overlayWidth, qreal overlayHeight);
     QString credentialForRequests(QString *error = nullptr) const;
 
     AppSettings m_settings;
@@ -136,6 +145,7 @@ private:
     QVector<QPointF> m_points;
     QString m_error;
     QString m_answer;
+    QVariantList m_chat;
     QString m_accountLabel;
     QStringList m_models;
     bool m_overlayVisible = false;
@@ -146,10 +156,12 @@ private:
     bool m_signingIn = false;
     bool m_drawing = false;
     bool m_capturing = false;
+    bool m_smartClick = false; // EXPERIMENT: click → object detect
     int m_freezeToken = 0;
     int m_previewToken = 0;
     qreal m_panelX = 0;
     qreal m_panelY = 0;
     qreal m_pendingOverlayWidth = 0;
     qreal m_pendingOverlayHeight = 0;
+    QPointF m_clickOverlay;
 };
