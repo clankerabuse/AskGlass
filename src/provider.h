@@ -65,4 +65,5 @@ private:
     BridgeProcess *m_bridge = nullptr;
     QByteArray m_sseBuffer;
     QString m_tempPng;
+    QString m_sessionId;
 };
