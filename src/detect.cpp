@@ -22,6 +22,16 @@ struct Candidate {
     double score = std::numeric_limits<double>::infinity(); // lower is better
 };
 
+// Snapping tidies a rough circle onto the frame/photo the user aimed at; the
+// target is normally within ~2x the lasso's area. Candidates that grow beyond
+// this multiple of the lasso's bounding-box area (e.g. the whole window) are
+// rejected, so the caller keeps the raw lasso crop.
+constexpr double kMaxSnapAreaGrowth = 4.0;
+
+// Same plausibility rule for the click path: a result must never cover
+// essentially the whole screenshot.
+constexpr double kMaxClickSnapAreaFraction = 0.6;
+
 cv::Mat qImageToBgr(const QImage &image)
 {
     const QImage src = image.convertToFormat(QImage::Format_RGBA8888);
@@ -493,12 +503,16 @@ ObjectDetectResult detectObjectAt(const QImage &image, QPoint click)
                                std::clamp(qRound(click.y() * scale), 0, bgr.rows - 1));
 
     Candidate best;
+    const double imageArea = static_cast<double>(bgr.cols) * bgr.rows;
     const Candidate frame = detectImageFrame(bgr, clickSmall);
     const Candidate expanded = expandPhotoRect(bgr, clickSmall);
     const Candidate blob = fromSaliencyGrabCut(bgr, clickSmall);
 
     for (const Candidate &c : {frame, expanded, blob}) {
         if (!std::isfinite(c.score) || c.contour.size() < 3)
+            continue;
+        // Never grab essentially the whole screen — that is not an object.
+        if (static_cast<double>(c.box.area()) > kMaxClickSnapAreaFraction * imageArea)
             continue;
         if (c.score < best.score)
             best = c;
@@ -531,7 +545,9 @@ ObjectDetectResult detectFromLasso(const QImage &image, const QVector<QPointF> &
                            std::clamp(qRound(p.y() * scale), 0, bgr.rows - 1));
     }
 
-    cv::Rect lassoBox = cv::boundingRect(lasso);
+    cv::Rect lassoRect = cv::boundingRect(lasso);
+    const double lassoArea = std::max(1.0, static_cast<double>(lassoRect.area()));
+    cv::Rect lassoBox = lassoRect;
     // Inflate a bit so a loose circle still overlaps the intended frame.
     lassoBox.x = std::max(0, lassoBox.x - lassoBox.width / 12);
     lassoBox.y = std::max(0, lassoBox.y - lassoBox.height / 12);
@@ -554,6 +570,10 @@ ObjectDetectResult detectFromLasso(const QImage &image, const QVector<QPointF> &
 
     auto consider = [&](Candidate c, double overlapBias = 0.0) {
         if (!std::isfinite(c.score) || c.contour.size() < 3 || c.box.area() < 100)
+            return;
+        // A snap must stay near the drawn lasso — reject anything wildly
+        // larger (e.g. the whole window) so the raw lasso crop survives.
+        if (static_cast<double>(c.box.area()) > kMaxSnapAreaGrowth * lassoArea)
             return;
         const cv::Rect inter = c.box & lassoBox;
         if (inter.width <= 0 || inter.height <= 0)

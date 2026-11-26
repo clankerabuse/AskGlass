@@ -1,14 +1,109 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "detect.h"
 #include "lasso.h"
 #include "provider.h"
 #include "settingsstore.h"
 #include "theme.h"
 #include "translator.h"
+
+namespace {
+
+// 800x600 desktop with a window-like frame (light border, speckled content)
+// and a small block of text-like noise inside it — the kind of small selection
+// users circle, and the one that used to snap to the whole window.
+QImage textBlockImage(QRect *blockRect = nullptr)
+{
+    QImage image(800, 600, QImage::Format_RGB32);
+    image.fill(QColor(28, 30, 34));
+    const QRect window(80, 60, 640, 480);
+    QRandomGenerator rng(7);
+    for (int y = window.top(); y <= window.bottom(); ++y) {
+        for (int x = window.left(); x <= window.right(); ++x) {
+            const bool border = x <= window.left() + 1 || x >= window.right() - 1
+                                    || y <= window.top() + 1 || y >= window.bottom() - 1;
+            if (border)
+                image.setPixelColor(x, y, QColor(160, 164, 172));
+            else if (rng.bounded(100) < 8)
+                image.setPixelColor(x, y, QColor(96, 100, 110));
+        }
+    }
+    const QRect block(300, 220, 240, 26);
+    QRandomGenerator rngText(42);
+    for (int y = block.top(); y <= block.bottom(); ++y) {
+        for (int x = block.left(); x <= block.right(); ++x) {
+            if (rngText.bounded(100) < 35)
+                image.setPixelColor(x, y, QColor(200, 204, 212));
+        }
+    }
+    if (blockRect)
+        *blockRect = block;
+    return image;
+}
+
+// 800x600 dark background with a distinct 300x200 "photo" (bright gradient
+// interior, like a real thumbnail/card) at (250,200).
+QImage photoImage(QRect *photoRect = nullptr)
+{
+    QImage image(800, 600, QImage::Format_RGB32);
+    image.fill(QColor(12, 12, 14));
+    const QRect photo(250, 200, 300, 200);
+    for (int y = photo.top(); y <= photo.bottom(); ++y) {
+        for (int x = photo.left(); x <= photo.right(); ++x) {
+            const int t = ((x - photo.left()) * 255) / (photo.width() - 1);
+            image.setPixelColor(x, y, QColor(100 + t / 2, 120 + t / 2, 150 + t / 3));
+        }
+    }
+    if (photoRect)
+        *photoRect = photo;
+    return image;
+}
+
+// A hand-drawn-feeling closed loop `slack` px outside `rect`, with
+// deterministic jitter so the detectors see a rough lasso, not a perfect box.
+QVector<QPointF> roughLassoAround(const QRect &rect, qreal slack = 14.0)
+{
+    QRandomGenerator rng(0x5a5a);
+    const qreal left = rect.left() - slack;
+    const qreal right = rect.right() + 1.0 + slack;
+    const qreal top = rect.top() - slack;
+    const qreal bottom = rect.bottom() + 1.0 + slack;
+    const int steps = 8;
+    const auto jitter = [&rng] { return qreal(rng.bounded(7)) - 3.0; };
+    QVector<QPointF> points;
+    for (int i = 0; i <= steps; ++i)
+        points.append(QPointF(left + (right - left) * i / steps, top + jitter()));
+    for (int i = 1; i <= steps; ++i)
+        points.append(QPointF(right + jitter(), top + (bottom - top) * i / steps));
+    for (int i = 1; i <= steps; ++i)
+        points.append(QPointF(right - (right - left) * i / steps, bottom + jitter()));
+    for (int i = 1; i < steps; ++i)
+        points.append(QPointF(left + jitter(), bottom - (bottom - top) * i / steps));
+    return points;
+}
+
+QRectF lassoBoundingBox(const QVector<QPointF> &points)
+{
+    QRectF box(points.first(), points.first());
+    for (const QPointF &p : points)
+        box = box.united(QRectF(p, p));
+    return box;
+}
+
+void assertNear(const QRect &bounds, const QRect &target)
+{
+    QVERIFY(qAbs(bounds.x() - target.x()) <= 20);
+    QVERIFY(qAbs(bounds.y() - target.y()) <= 20);
+    QVERIFY(qAbs(bounds.width() - target.width()) <= 20);
+    QVERIFY(qAbs(bounds.height() - target.height()) <= 20);
+}
+
+} // namespace
 
 class GlassAskTests : public QObject {
     Q_OBJECT
@@ -83,6 +178,53 @@ private slots:
         const QImage cropped = Lasso::cropMasked(source, {});
         QCOMPARE(cropped.width(), 40);
         QCOMPARE(cropped.height(), 30);
+    }
+
+    void lassoMustNotSnapToWholeWindow()
+    {
+        QRect block;
+        const QImage image = textBlockImage(&block);
+        const QVector<QPointF> lasso = roughLassoAround(block);
+        const qreal lassoArea = lassoBoundingBox(lasso).width() * lassoBoundingBox(lasso).height();
+
+        const ObjectDetectResult result = detectFromLasso(image, lasso);
+        const qreal snappedArea = result.bounds.width() * result.bounds.height();
+        // The regression: this used to snap to 92% of the screen. Either the
+        // detection finds nothing (caller keeps the raw lasso) or it snaps to
+        // something near the circled block — never something wildly larger.
+        QVERIFY2(!result.ok() || snappedArea <= 4.0 * lassoArea,
+                 qPrintable(QStringLiteral("snapped to %1x%2")
+                                .arg(result.bounds.width())
+                                .arg(result.bounds.height())));
+    }
+
+    void lassoSnapsToPhotoRect()
+    {
+        QRect photo;
+        const QImage image = photoImage(&photo);
+        const QVector<QPointF> lasso = roughLassoAround(photo);
+
+        const ObjectDetectResult result = detectFromLasso(image, lasso);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        assertNear(result.bounds, photo);
+    }
+
+    void clickSnapsToPhotoRect()
+    {
+        QRect photo;
+        const QImage image = photoImage(&photo);
+
+        const ObjectDetectResult result = detectObjectAt(image, photo.center());
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        assertNear(result.bounds, photo);
+    }
+
+    void emptyLassoIsRejected()
+    {
+        QImage image(120, 90, QImage::Format_RGB32);
+        image.fill(Qt::darkGray);
+        const ObjectDetectResult result = detectFromLasso(image, {});
+        QVERIFY(!result.ok());
     }
 
     void knownProvidersIncludeOpenCode()
