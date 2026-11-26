@@ -30,40 +30,18 @@ QImage cropMasked(const QImage &source, const QVector<QPointF> &points)
 {
     if (source.isNull())
         return {};
-    if (points.size() < 3)
+    if (points.isEmpty())
         return source.convertToFormat(QImage::Format_RGBA8888);
 
-    const QPainterPath path = pathFromPoints(points);
-    QRect bounds = path.boundingRect().toAlignedRect().intersected(source.rect());
+    // Always crop an axis-aligned rectangle — no irregular / transparent masks.
+    QRect bounds = pathFromPoints(points).boundingRect().toAlignedRect().intersected(source.rect());
     if (bounds.width() < 2 || bounds.height() < 2)
         return source.convertToFormat(QImage::Format_RGBA8888);
 
-    // Cap huge crops so provider uploads stay reasonable.
     const int maxEdge = 2560;
     QImage cropped = source.copy(bounds).convertToFormat(QImage::Format_RGBA8888);
-    QImage mask(cropped.size(), QImage::Format_ARGB32_Premultiplied);
-    mask.fill(Qt::transparent);
-    {
-        QPainter painter(&mask);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.translate(-bounds.topLeft());
-        painter.setBrush(Qt::white);
-        painter.setPen(Qt::NoPen);
-        painter.drawPath(path);
-    }
-
-    for (int y = 0; y < cropped.height(); ++y) {
-        QRgb *line = reinterpret_cast<QRgb *>(cropped.scanLine(y));
-        const QRgb *maskLine = reinterpret_cast<const QRgb *>(mask.constScanLine(y));
-        for (int x = 0; x < cropped.width(); ++x) {
-            if (qAlpha(maskLine[x]) < 16)
-                line[x] = qRgba(0, 0, 0, 0);
-        }
-    }
-
-    if (cropped.width() > maxEdge || cropped.height() > maxEdge) {
+    if (cropped.width() > maxEdge || cropped.height() > maxEdge)
         return cropped.scaled(maxEdge, maxEdge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
     return cropped;
 }
 

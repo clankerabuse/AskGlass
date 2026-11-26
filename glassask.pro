@@ -7,8 +7,8 @@ TEMPLATE = app
 
 # Layer-shell overlay on Wayland (Omarchy / Hyprland).
 LIBS += -lLayerShellQtInterface
-# EXPERIMENT object-detection (OpenCV GrabCut). Drop these + detect.* to remove.
-LIBS += -lopencv_geometry -lopencv_imgproc -lopencv_imgcodecs -lopencv_core
+# EXPERIMENT object-detection (OpenCV). Drop these + detect.* to remove.
+LIBS += -lopencv_saliency -lopencv_ximgproc -lopencv_geometry -lopencv_imgproc -lopencv_imgcodecs -lopencv_core
 INCLUDEPATH += /usr/include /usr/include/opencv5
 
 HEADERS += \

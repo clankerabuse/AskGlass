@@ -16,6 +16,7 @@
 #include <QJsonObject>
 #include <QLineF>
 #include <QQuickWindow>
+#include <QRegion>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -96,15 +97,23 @@ Backend::Backend(QObject *parent) : QObject(parent)
     connect(m_client, &ProviderClient::chunk, this, [this](const QString &text) {
         m_answer += text;
         emit answerChanged();
+        emit chatChanged();
     });
     connect(m_client, &ProviderClient::finished, this, [this] {
         m_streaming = false;
+        if (!m_answer.isEmpty()) {
+            m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                      {QStringLiteral("text"), m_answer}});
+            m_answer.clear();
+        }
         emit answerChanged();
+        emit chatChanged();
     });
     connect(m_client, &ProviderClient::failed, this, [this](const QString &message) {
         m_streaming = false;
         setError(message);
         emit answerChanged();
+        emit chatChanged();
     });
     reloadKeyStatus();
 }
@@ -228,7 +237,11 @@ void Backend::clearPreview()
     m_preview = QImage();
     m_panelX = 0;
     m_panelY = 0;
+    m_chat.clear();
+    m_answer.clear();
     emit selectionChanged();
+    emit answerChanged();
+    emit chatChanged();
 }
 
 void Backend::startCircle()
@@ -307,6 +320,16 @@ void Backend::addStrokePoint(qreal x, qreal y)
     emit strokeChanged();
 }
 
+static void setRectPoints(QVector<QPointF> *points, const QRectF &rect)
+{
+    points->clear();
+    points->append(rect.topLeft());
+    points->append(rect.topRight());
+    points->append(rect.bottomRight());
+    points->append(rect.bottomLeft());
+    points->append(rect.topLeft());
+}
+
 void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
 {
     if (m_points.size() < 3 || m_freeze.isNull()) {
@@ -314,9 +337,15 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
         return;
     }
 
-    QVector<QPointF> imagePoints = m_points;
     const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
     const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
+
+    // Force an axis-aligned rectangle — never keep irregular freehand / blob shapes.
+    const QRectF overlayBounds = Lasso::bounds(m_points);
+    setRectPoints(&m_points, overlayBounds);
+    emit strokeChanged();
+
+    QVector<QPointF> imagePoints = m_points;
     if (ow > 1 && oh > 1
         && (qAbs(ow - m_freeze.width()) > 1.0 || qAbs(oh - m_freeze.height()) > 1.0)) {
         const qreal sx = m_freeze.width() / ow;
@@ -330,7 +359,7 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
     m_preview = Lasso::cropMasked(m_freeze, imagePoints);
     ++m_previewToken;
 
-    const QRectF bounds = Lasso::bounds(m_points);
+    const QRectF bounds = overlayBounds;
     constexpr qreal panelW = 340;
     constexpr qreal panelH = 280;
     constexpr qreal gap = 16;
@@ -387,7 +416,7 @@ void Backend::captureAndFinalize(qreal overlayWidth, qreal overlayHeight)
             ++m_freezeToken;
 
             if (m_smartClick) {
-                // Run GrabCut on the GUI thread (needs OpenCV mats); keep it after grim returns.
+                // Run detection on the GUI thread (needs OpenCV mats); keep it after grim returns.
                 if (!applySmartClickSelection(m_pendingOverlayWidth, m_pendingOverlayHeight)) {
                     m_capturing = false;
                     m_smartClick = false;
@@ -398,6 +427,9 @@ void Backend::captureAndFinalize(qreal overlayWidth, qreal overlayHeight)
                     return;
                 }
                 m_smartClick = false;
+            } else {
+                // Rough freehand circle → snap to the image/object they were aiming at.
+                refineLassoSelection(m_pendingOverlayWidth, m_pendingOverlayHeight);
             }
 
             m_capturing = false;
@@ -416,16 +448,6 @@ static qreal strokePathLength(const QVector<QPointF> &points)
     return length;
 }
 
-static void setRectPoints(QVector<QPointF> *points, const QRectF &rect)
-{
-    points->clear();
-    points->append(rect.topLeft());
-    points->append(rect.topRight());
-    points->append(rect.bottomRight());
-    points->append(rect.bottomLeft());
-    points->append(rect.topLeft());
-}
-
 bool Backend::applySmartClickSelection(qreal overlayWidth, qreal overlayHeight)
 {
     if (m_freeze.isNull())
@@ -437,18 +459,12 @@ bool Backend::applySmartClickSelection(qreal overlayWidth, qreal overlayHeight)
     const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
     const QPoint clickImage(qRound(m_clickOverlay.x() * sx), qRound(m_clickOverlay.y() * sy));
 
-    // 1) OpenCV GrabCut object under the click.
+    // 1) Detect under the click, always as a rectangle.
     const ObjectDetectResult detected = detectObjectAt(m_freeze, clickImage);
     if (detected.ok()) {
-        m_points.clear();
-        if (detected.contour.size() >= 3) {
-            for (const QPointF &p : detected.contour)
-                m_points.append(QPointF(p.x() / sx, p.y() / sy));
-        } else {
-            const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
-                                     detected.bounds.width() / sx, detected.bounds.height() / sy);
-            setRectPoints(&m_points, overlayRect);
-        }
+        const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
+                                 detected.bounds.width() / sx, detected.bounds.height() / sy);
+        setRectPoints(&m_points, overlayRect);
         emit strokeChanged();
         setError({});
         return true;
@@ -468,9 +484,37 @@ bool Backend::applySmartClickSelection(qreal overlayWidth, qreal overlayHeight)
     }
 
     setError(detected.error.isEmpty()
-                 ? (pick.error.isEmpty() ? tr("Circle something, or click an object.") : pick.error)
+                 ? (pick.error.isEmpty() ? tr("Circle something, or click an image.") : pick.error)
                  : detected.error);
     return false;
+}
+
+void Backend::refineLassoSelection(qreal overlayWidth, qreal overlayHeight)
+{
+    if (m_freeze.isNull() || m_points.size() < 3)
+        return;
+
+    const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
+    const qreal sx = m_freeze.width() / std::max<qreal>(1.0, ow);
+    const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
+
+    QVector<QPointF> imagePoints;
+    imagePoints.reserve(m_points.size());
+    for (const QPointF &p : m_points)
+        imagePoints.append(QPointF(p.x() * sx, p.y() * sy));
+
+    const ObjectDetectResult detected = detectFromLasso(m_freeze, imagePoints);
+    if (detected.ok()) {
+        const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
+                                 detected.bounds.width() / sx, detected.bounds.height() / sy);
+        setRectPoints(&m_points, overlayRect);
+    } else {
+        // No confident snap — still expand the freehand path to its bounding rectangle.
+        setRectPoints(&m_points, Lasso::bounds(m_points));
+    }
+    setError({});
+    emit strokeChanged();
 }
 
 void Backend::endStroke(qreal overlayWidth, qreal overlayHeight)
@@ -522,9 +566,11 @@ void Backend::submitAsk(const QString &prompt)
 {
     if (!m_overlayVisible || m_streaming || m_preview.isNull())
         return;
+    const QString trimmed = prompt.trimmed();
+    if (trimmed.isEmpty())
+        return;
     setError({});
     m_answer.clear();
-    emit answerChanged();
 
     QString keyError;
     const QString apiKey = credentialForRequests(&keyError);
@@ -539,19 +585,28 @@ void Backend::submitAsk(const QString &prompt)
         return;
     }
 
+    m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("user")},
+                              {QStringLiteral("text"), trimmed}});
     m_streaming = true;
     emit answerChanged();
+    emit chatChanged();
     const bool useResponses = m_settings.provider == QLatin1String("openai")
                               && m_settings.authMode == QLatin1String("oauth");
-    m_client->streamAsk(m_settings.provider, apiKey, m_settings.customBaseUrl, m_settings.model, prompt.trimmed(),
-                        png, useResponses);
+    m_client->streamAsk(m_settings.provider, apiKey, m_settings.customBaseUrl, m_settings.model, trimmed, png,
+                        useResponses);
 }
 
 void Backend::cancelStream()
 {
     m_client->cancel();
     m_streaming = false;
+    if (!m_answer.isEmpty()) {
+        m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                  {QStringLiteral("text"), m_answer}});
+        m_answer.clear();
+    }
     emit answerChanged();
+    emit chatChanged();
 }
 
 void Backend::saveApiKey(const QString &apiKey)
@@ -624,10 +679,20 @@ void Backend::savePreferences()
 
 void Backend::copyAnswer()
 {
-    if (m_answer.isEmpty())
+    QString text = m_answer;
+    if (text.isEmpty()) {
+        for (int i = m_chat.size() - 1; i >= 0; --i) {
+            const QVariantMap row = m_chat.at(i).toMap();
+            if (row.value(QStringLiteral("role")).toString() == QLatin1String("assistant")) {
+                text = row.value(QStringLiteral("text")).toString();
+                break;
+            }
+        }
+    }
+    if (text.isEmpty())
         return;
     if (QClipboard *clipboard = QGuiApplication::clipboard())
-        clipboard->setText(m_answer);
+        clipboard->setText(text);
 }
 
 QString Backend::checkJson() const
@@ -659,6 +724,19 @@ void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboa
         layer->setScope(QStringLiteral("glassask"));
         layer->setExclusiveZone(-1);
     }
+}
+
+void Backend::setOverlayInputRegion(QObject *windowObject, bool clipToRect, qreal x, qreal y, qreal w, qreal h)
+{
+    auto *quick = qobject_cast<QQuickWindow *>(windowObject);
+    if (!quick)
+        return;
+    if (!clipToRect || w < 8 || h < 8) {
+        quick->setMask(QRegion()); // full-surface input (drawing mode)
+        return;
+    }
+    // After selection: only the chat panel receives clicks; desktop is usable elsewhere.
+    quick->setMask(QRegion(QRect(qRound(x), qRound(y), qRound(w), qRound(h))));
 }
 
 void Backend::requestQuit()
