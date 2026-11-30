@@ -138,7 +138,14 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
 
-    QObject::connect(&backend, &Backend::quitRequested, &app, &QGuiApplication::quit);
+    // Quit must not depend on our windows accepting a close event:
+    // QGuiApplication::quit() first asks every top-level window to close and is
+    // cancelled if one refuses. The settings window intentionally refuses
+    // (SettingsWindow.qml hides itself in onClosing), so quit() silently became a
+    // no-op once that window had been shown — the tray's Quit then left the daemon
+    // running. exit() ends the event loop without window close handling, which is
+    // what a tray Quit wants; requestQuit() has already dismissed the windows.
+    QObject::connect(&backend, &Backend::quitRequested, &app, [] { QCoreApplication::exit(0); });
 
     if (command == "circle")
         backend.startCircle();

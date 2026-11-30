@@ -1,8 +1,9 @@
 #pragma once
 
-// EXPERIMENT (experiment/object-detection): click/lasso snap via OpenCV.
-// Prefers rectangular on-screen images/photos; GrabCut is fallback.
-// Delete detect.h/cpp + OpenCV LIBS in glassask.pro to remove this cleanly.
+// Multi-cue object / text / region detection for GlassAsk.
+// Prefers rectangular on-screen images/cards, detects distinct icons/objects,
+// recognizes text blocks, and snaps a loose lasso without over-reaching.
+// Requires OpenCV 5 (core/imgproc/imgcodecs).
 
 #include <QImage>
 #include <QPoint>
@@ -11,17 +12,31 @@
 #include <QString>
 #include <QVector>
 
+enum class DetectKind {
+    None,
+    CardOrImage,
+    Object,
+    UiRegion,
+    TextBlock,
+    Freehand
+};
+
 struct ObjectDetectResult {
     QRect bounds;             // image-pixel space
-    QVector<QPointF> contour; // image-pixel space polygon (may be empty → use bounds)
+    QVector<QPointF> contour; // image-pixel space polygon (rectangular if empty)
     QString error;
+    DetectKind kind = DetectKind::None;
+    double confidence = 0.0;  // 0..1, higher is better
+    QString label;            // e.g. "Image", "Object", "Region", "Text"
+    QVector<QRect> alternatives; // sorted tightest/best first, deduplicated with IoU < 0.75
+
     bool ok() const
     {
         return error.isEmpty() && bounds.isValid() && bounds.width() >= 12 && bounds.height() >= 12;
     }
 };
 
-// Segment the object / image under `click` (image coordinates).
+// Segment the object / image / text block under `click` (image coordinates).
 ObjectDetectResult detectObjectAt(const QImage &image, QPoint click);
 
 // Snap a rough freehand lasso to the image/object the user was aiming at.

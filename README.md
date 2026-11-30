@@ -7,15 +7,18 @@ Inspired by Pixel’s circle-to-search flow — not Sign in with ChatGPT.
 ## Features
 
 - `Super + Shift + Print` opens a fullscreen frozen overlay
-- Freehand lasso; crop + soft-mask outside the path
-- Single-line ask bar; streamed vision answers
+- Freehand lasso, or click to snap to a detected object / image / text block
+- Highlighter mode: drag across text, get the text (Tesseract OCR, dark mode aware)
+- Single-line ask bar; streamed vision answers with text + image context
 - Providers: **Cursor (subscription sign-in)**, OpenAI/ChatGPT OAuth or API key, Anthropic, Gemini, OpenRouter, OpenCode, custom
 - Keys / OAuth tokens in Secret Service; Omarchy theme accent + Hyprland rounding
 - Tray daemon + CLI
 
 ## Requirements
 
-Omarchy / Hyprland with `grim`, Qt 6, `layer-shell-qt`, and `libsecret`.
+Omarchy / Hyprland with `grim`, Qt 6, `layer-shell-qt`, `libsecret`, OpenCV
+(`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and Tesseract +
+Leptonica (with `tessdata` installed) for OCR.
 
 ## Build
 

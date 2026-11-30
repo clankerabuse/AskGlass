@@ -11,6 +11,9 @@
 #include <QVariantList>
 #include <QVector>
 
+#include "detect.h"
+#include "ocr.h"
+
 class BridgeProcess;
 class ProviderClient;
 
@@ -45,7 +48,28 @@ class Backend : public QObject {
     Q_PROPERTY(QString freezeUrl READ freezeUrl NOTIFY overlayChanged)
     Q_PROPERTY(int freezeToken READ freezeToken NOTIFY overlayChanged)
 
+    // New object/text selection UX.
+    Q_PROPERTY(int selectionMode READ selectionMode WRITE setSelectionMode NOTIFY selectionModeChanged)
+    Q_PROPERTY(QVariantMap selectionRect READ selectionRect NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectionKind READ selectionKind NOTIFY selectionChanged)
+    Q_PROPERTY(qreal selectionConfidence READ selectionConfidence NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantList alternatives READ alternatives NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantList wordBoxes READ wordBoxes NOTIFY wordBoxesChanged)
+    Q_PROPERTY(QVariantList detectedWordBoxes READ detectedWordBoxes NOTIFY wordBoxesChanged)
+    Q_PROPERTY(QVariantList highlightedWordBoxes READ highlightedWordBoxes NOTIFY wordBoxesChanged)
+    Q_PROPERTY(QString highlightedText READ highlightedText NOTIFY highlightedTextChanged)
+    Q_PROPERTY(bool hasHighlightedText READ hasHighlightedText NOTIFY highlightedTextChanged)
+    Q_PROPERTY(bool ocrDetecting READ ocrDetecting NOTIFY ocrDetectingChanged)
+    Q_PROPERTY(int candidateIndex READ candidateIndex WRITE setCandidateIndex NOTIFY candidateIndexChanged)
+    Q_PROPERTY(int candidateCount READ candidateCount NOTIFY candidateIndexChanged)
+
 public:
+    enum SelectionMode {
+        CircleMode = 0,
+        HighlightMode = 1,
+    };
+    Q_ENUM(SelectionMode)
+
     explicit Backend(QObject *parent = nullptr);
 
     bool overlayVisible() const { return m_overlayVisible; }
@@ -86,12 +110,28 @@ public:
     QImage freezeImage() const { return m_freeze; }
     QImage previewImage() const { return m_preview; }
 
+    int selectionMode() const { return m_selectionMode; }
+    QVariantMap selectionRect() const;
+    QString selectionKind() const { return m_selectionKind; }
+    qreal selectionConfidence() const { return m_selectionConfidence; }
+    QVariantList alternatives() const { return m_alternatives; }
+    QVariantList wordBoxes() const { return m_highlightedWordBoxes; }
+    QVariantList detectedWordBoxes() const { return m_detectedWordBoxes; }
+    QVariantList highlightedWordBoxes() const { return m_highlightedWordBoxes; }
+    QString highlightedText() const { return m_highlightedText; }
+    bool hasHighlightedText() const { return !m_highlightedText.isEmpty(); }
+    bool ocrDetecting() const { return m_ocrDetecting; }
+    int candidateIndex() const { return m_candidateIndex; }
+    int candidateCount() const { return m_candidates.size(); }
+
     void setSettingsVisible(bool visible);
     void setHelpVisible(bool visible);
     void setProvider(const QString &provider);
     void setModel(const QString &model);
     void setCustomBaseUrl(const QString &url);
     void setAuthMode(const QString &mode);
+    void setSelectionMode(int mode);
+    void setCandidateIndex(int index);
 
     Q_INVOKABLE void startCircle();
     Q_INVOKABLE void dismiss();
@@ -113,6 +153,15 @@ public:
                                            qreal w = 0, qreal h = 0);
     Q_INVOKABLE void requestQuit();
 
+    // New UX actions.
+    Q_INVOKABLE void cycleCandidate(int direction);
+    Q_INVOKABLE void adjustSelection(qreal x, qreal y, qreal w, qreal h);
+    Q_INVOKABLE void copyHighlightedText();
+    Q_INVOKABLE void askHighlighted(const QString &prompt);
+    Q_INVOKABLE void extractTextFromSelection();
+    Q_INVOKABLE void setOverlaySize(qreal w, qreal h);
+    Q_INVOKABLE void updateLiveHighlight();
+
 signals:
     void overlayChanged();
     void settingsChanged();
@@ -125,15 +174,32 @@ signals:
     void selectionChanged();
     void capturingChanged();
     void quitRequested();
+    void selectionModeChanged();
+    void wordBoxesChanged();
+    void highlightedTextChanged();
+    void ocrDetectingChanged();
+    void candidateIndexChanged();
 
 private:
     void setError(const QString &message);
     void reloadKeyStatus();
     void clearPreview();
     void finalizeSelection(qreal overlayWidth, qreal overlayHeight);
-    void captureAndFinalize(qreal overlayWidth, qreal overlayHeight);
-    bool applySmartClickSelection(qreal overlayWidth, qreal overlayHeight);
-    void refineLassoSelection(qreal overlayWidth, qreal overlayHeight);
+    void finalizeCircleSelection(qreal overlayWidth, qreal overlayHeight);
+    void finalizeHighlightSelection(qreal overlayWidth, qreal overlayHeight);
+    void runObjectDetection();
+    void runOcr();
+    void updateSelectionFromResult(const ObjectDetectResult &result);
+    void updateDetectedWordBoxes();
+    void updateHighlightedWordBoxes(const QVector<QRect> &imageBoxes);
+    void resetCandidates();
+    QVariantList boxesToOverlay(const QVector<QRect> &imageBoxes) const;
+    QRect currentImageSelection() const;
+    qreal overlayW() const;
+    qreal overlayH() const;
+    QVector<QPointF> imagePointsFromOverlay(const QVector<QPointF> &overlayPoints, qreal overlayWidth,
+                                            qreal overlayHeight) const;
+    QRectF overlayRectFromImage(const QRect &imageRect, qreal overlayWidth, qreal overlayHeight) const;
     QString credentialForRequests(QString *error = nullptr) const;
 
     AppSettings m_settings;
@@ -156,12 +222,28 @@ private:
     bool m_signingIn = false;
     bool m_drawing = false;
     bool m_capturing = false;
-    bool m_smartClick = false; // EXPERIMENT: click → object detect
+    bool m_smartClick = false;
     int m_freezeToken = 0;
     int m_previewToken = 0;
     qreal m_panelX = 0;
     qreal m_panelY = 0;
     qreal m_pendingOverlayWidth = 0;
     qreal m_pendingOverlayHeight = 0;
+    qreal m_overlayWidth = 0;
+    qreal m_overlayHeight = 0;
     QPointF m_clickOverlay;
+    int m_selectionMode = CircleMode;
+
+    ObjectDetectResult m_lastDetectResult;
+    OcrResult m_lastOcrResult;
+    bool m_fullOcrReady = false;
+    QString m_selectionKind;
+    qreal m_selectionConfidence = 0.0;
+    QVariantList m_candidates;       // index 0 = primary detection, 1..N = alternatives (overlay coords)
+    QVariantList m_alternatives;     // broader alternatives only (kept for compatibility)
+    QVariantList m_detectedWordBoxes;
+    QVariantList m_highlightedWordBoxes;
+    QString m_highlightedText;
+    bool m_ocrDetecting = false;
+    int m_candidateIndex = 0;
 };

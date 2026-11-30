@@ -9,5 +9,9 @@
         <file alias="icons/recircle.svg">icons/recircle.svg</file>
         <file alias="icons/settings.svg">icons/settings.svg</file>
         <file alias="icons/copy.svg">icons/copy.svg</file>
+        <file alias="icons/lasso.svg">icons/lasso.svg</file>
+        <file alias="icons/highlighter.svg">icons/highlighter.svg</file>
+        <file alias="icons/expand.svg">icons/expand.svg</file>
+        <file alias="icons/check.svg">icons/check.svg</file>
     </qresource>
 </RCC>
