@@ -9,6 +9,7 @@
 #include <QPoint>
 #include <QPointF>
 #include <QRect>
+#include <QRectF>
 #include <QString>
 #include <QVector>
 
@@ -30,9 +31,14 @@ struct ObjectDetectResult {
     QString label;            // e.g. "Image", "Object", "Region", "Text"
     QVector<QRect> alternatives; // sorted tightest/best first, deduplicated with IoU < 0.75
 
+    bool hasUsableBounds() const
+    {
+        return bounds.isValid() && bounds.width() >= 12 && bounds.height() >= 12;
+    }
+
     bool ok() const
     {
-        return error.isEmpty() && bounds.isValid() && bounds.width() >= 12 && bounds.height() >= 12;
+        return error.isEmpty() && hasUsableBounds();
     }
 };
 
@@ -42,3 +48,12 @@ ObjectDetectResult detectObjectAt(const QImage &image, QPoint click);
 // Snap a rough freehand lasso to the image/object the user was aiming at.
 // Returns !ok() when nothing confident was found (caller should keep the raw lasso).
 ObjectDetectResult detectFromLasso(const QImage &image, const QVector<QPointF> &lassoImagePoints);
+
+// Downgrade a failed detection to the user's raw freehand lasso (image-pixel
+// space). Clears the stale detection error only when the fallback region is
+// usable, so a genuinely unusable lasso still reports why it failed.
+void applyFreehandFallback(ObjectDetectResult &result, const QVector<QPointF> &lassoImagePoints);
+
+// Downgrade a failed click detection to the window rect under the cursor
+// (monitor-relative image-pixel space). Same error-clearing rule as above.
+void applyWindowFallback(ObjectDetectResult &result, const QRectF &windowRect);

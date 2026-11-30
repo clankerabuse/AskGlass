@@ -247,6 +247,64 @@ private slots:
         QVERIFY(!result.ok());
     }
 
+    void freehandFallbackKeepsRawLasso()
+    {
+        // A flat background has nothing to snap to: detectFromLasso fails with
+        // "Could not refine the circle." — the message users kept seeing.
+        QImage image(400, 300, QImage::Format_RGB32);
+        image.fill(QColor(28, 30, 34));
+        const QVector<QPointF> lasso = roughLassoAround(QRect(60, 50, 160, 120));
+        ObjectDetectResult result = detectFromLasso(image, lasso);
+        QVERIFY2(!result.ok(), "scenario requires a failed snap");
+        QCOMPARE(result.error, QStringLiteral("Could not refine the circle."));
+
+        // The caller keeps the raw lasso: the fallback must clear the stale
+        // error (ok() demands an empty error), not surface it to the user.
+        applyFreehandFallback(result, lasso);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QVERIFY(result.error.isEmpty());
+        QCOMPARE(result.kind, DetectKind::Freehand);
+        QCOMPARE(result.bounds, Lasso::bounds(lasso).toRect());
+    }
+
+    void freehandFallbackKeepsErrorForTinyLasso()
+    {
+        QImage image(300, 200, QImage::Format_RGB32);
+        image.fill(QColor(28, 30, 34));
+        const QVector<QPointF> lasso = roughLassoAround(QRect(4, 4, 4, 4), 0.0);
+        ObjectDetectResult result = detectFromLasso(image, lasso);
+        QVERIFY(!result.ok());
+        applyFreehandFallback(result, lasso);
+        // Unusable fallback (bounds < 12px): the original reason is kept.
+        QVERIFY(!result.ok());
+        QVERIFY2(!result.error.isEmpty(),
+                 "unusable fallback must keep the original error message");
+    }
+
+    void windowFallbackClearsStaleError()
+    {
+        ObjectDetectResult result;
+        result.error = QStringLiteral(
+            "No image or object found under the click — try circling instead.");
+        applyWindowFallback(result, QRectF(80, 60, 640, 480));
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QVERIFY(result.error.isEmpty());
+        QCOMPARE(result.kind, DetectKind::UiRegion);
+        QCOMPARE(result.bounds, QRect(84, 64, 632, 472));
+    }
+
+    void windowFallbackKeepsErrorForTinyWindow()
+    {
+        ObjectDetectResult result;
+        result.error = QStringLiteral(
+            "No image or object found under the click — try circling instead.");
+        // 10x10 is below the 12px usability floor, so the error must survive.
+        applyWindowFallback(result, QRectF(0, 0, 10, 10));
+        QVERIFY(!result.ok());
+        QVERIFY2(!result.error.isEmpty(),
+                 "unusable window fallback must keep the original error");
+    }
+
     void knownProvidersIncludeOpenCode()
     {
         const auto providers = knownProviders();

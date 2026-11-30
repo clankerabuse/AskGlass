@@ -610,31 +610,14 @@ void Backend::runObjectDetection()
 
             if (!result.ok()) {
                 const WindowPick pick = windowUnderCursor();
-                if (pick.ok()) {
-                    QRectF rect = pick.rect;
-                    rect.adjust(4, 4, -4, -4);
-                    if (rect.width() < 24 || rect.height() < 24)
-                        rect = pick.rect;
-                    result.bounds = rect.toRect();
-                    result.contour = {
-                        rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()
-                    };
-                    result.kind = DetectKind::UiRegion;
-                    result.label = QStringLiteral("Region");
-                    result.confidence = 0.75;
-                }
+                if (pick.ok())
+                    applyWindowFallback(result, pick.rect);
             }
         } else {
             const QVector<QPointF> imagePoints = imagePointsFromOverlay(points, overlayWidth, overlayHeight);
             result = detectFromLasso(freeze, imagePoints);
-            if (!result.ok()) {
-                const QRectF r = Lasso::bounds(imagePoints);
-                result.bounds = r.toRect();
-                result.contour = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
-                result.kind = DetectKind::Freehand;
-                result.label = QStringLiteral("Region");
-                result.confidence = 0.5;
-            }
+            if (!result.ok())
+                applyFreehandFallback(result, imagePoints);
         }
 
         QMetaObject::invokeMethod(this, [this, result, overlayWidth, overlayHeight] {

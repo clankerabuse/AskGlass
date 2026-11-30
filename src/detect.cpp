@@ -1,4 +1,5 @@
 #include "detect.h"
+#include "lasso.h"
 
 #include <QCoreApplication>
 
@@ -1149,4 +1150,32 @@ ObjectDetectResult detectFromLasso(const QImage &image, const QVector<QPointF> &
     std::vector<Candidate> sorted;
     sorted.push_back(best);
     return buildResult(best, sorted, ctx);
+}
+
+void applyFreehandFallback(ObjectDetectResult &result, const QVector<QPointF> &lassoImagePoints)
+{
+    const QRectF r = Lasso::bounds(lassoImagePoints);
+    result.bounds = r.toRect();
+    result.contour = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+    result.kind = DetectKind::Freehand;
+    result.label = QStringLiteral("Region");
+    result.confidence = 0.5;
+    // The detection error is stale once the raw lasso replaces it, but ok()
+    // itself requires an empty error — decide on the bounds alone.
+    if (result.hasUsableBounds())
+        result.error.clear();
+}
+
+void applyWindowFallback(ObjectDetectResult &result, const QRectF &rect)
+{
+    QRectF r = rect.adjusted(4, 4, -4, -4);
+    if (r.width() < 24 || r.height() < 24)
+        r = rect;
+    result.bounds = r.toRect();
+    result.contour = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+    result.kind = DetectKind::UiRegion;
+    result.label = QStringLiteral("Region");
+    result.confidence = 0.75;
+    if (result.hasUsableBounds())
+        result.error.clear();
 }
