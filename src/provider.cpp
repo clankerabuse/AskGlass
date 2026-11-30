@@ -2,6 +2,7 @@
 
 #include "bridge.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -11,6 +12,7 @@
 #include <QNetworkRequest>
 #include <QTemporaryFile>
 #include <QUrl>
+#include <QUuid>
 
 QList<ProviderEndpoint> knownProviders()
 {
@@ -36,6 +38,9 @@ ProviderEndpoint providerById(const QString &id)
 ProviderClient::ProviderClient(QNetworkAccessManager *nam, QObject *parent)
     : QObject(parent), m_nam(nam)
 {
+    // OpenCode's Go gateway rejects requests without a stable session id
+    // (HTTP 400 MissingSessionID), so keep one per app run.
+    m_sessionId = QStringLiteral("ses_") + QUuid::createUuid().toString(QUuid::Id128).left(24);
     m_bridge = new BridgeProcess(this);
     connect(m_bridge, &BridgeProcess::ndjson, this, [this](const QJsonObject &object) {
         const QString type = object.value(QStringLiteral("type")).toString();
@@ -254,8 +259,10 @@ void ProviderClient::streamOpenAiResponses(const QString &apiKey, const QString 
 
 void ProviderClient::listOpenCode(const QString &apiKey)
 {
-    QNetworkRequest request(QUrl("https://opencode.ai/inference/v1/models"));
+    // Go plans list their own catalogue; this is the set the key can actually call.
+    QNetworkRequest request(QUrl("https://opencode.ai/inference/go/v1/models"));
     request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+    request.setRawHeader("User-Agent", "glassask/" + QCoreApplication::applicationVersion().toUtf8());
     m_reply = m_nam->get(request);
     connect(m_reply, &QNetworkReply::finished, this, [this] {
         QNetworkReply *reply = m_reply;
@@ -354,6 +361,8 @@ void ProviderClient::streamOpenAiChat(const QUrl &url, const QString &apiKey, co
     QNetworkRequest request(url);
     request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    // Console monitors client traffic and expects a real client user agent.
+    request.setRawHeader("User-Agent", "glassask/" + QCoreApplication::applicationVersion().toUtf8());
     if (!extraHeader.isEmpty())
         request.setRawHeader(extraHeader.toUtf8(), extraValue.toUtf8());
     m_sseBuffer.clear();
@@ -409,11 +418,10 @@ void ProviderClient::streamGemini(const QUrl &url, const QString &, const QStrin
 void ProviderClient::streamOpenCode(const QString &apiKey, const QString &model, const QString &prompt,
                                     const QByteArray &pngImage)
 {
-    // Prefer OpenAI Chat Completions under the OpenCode inference gateway; it
-    // covers most Console models. GPT Responses / Anthropic families can be
-    // routed later from the models metadata.
-    streamOpenAiChat(QUrl("https://opencode.ai/inference/openai/v1/chat/completions"), apiKey, model, prompt,
-                     pngImage);
+    // OpenCode Go gateway (opencode.ai/inference/go). Go covers the subscription
+    // models; Console answers 400 MissingSessionID without x-opencode-session.
+    streamOpenAiChat(QUrl("https://opencode.ai/inference/go/openai/v1/chat/completions"), apiKey, model, prompt,
+                     pngImage, QStringLiteral("x-opencode-session"), m_sessionId);
 }
 
 void ProviderClient::handleSse(QNetworkReply *reply, bool anthropicStyle)

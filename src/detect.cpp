@@ -32,6 +32,16 @@ struct ImageContext {
     int fullH = 0;
 };
 
+// Snapping tidies a rough circle onto the frame/photo the user aimed at; the
+// target is normally within ~2x the lasso's area. Candidates that grow beyond
+// this multiple of the lasso's bounding-box area (e.g. the whole window) are
+// rejected, so the caller keeps the raw lasso crop.
+constexpr double kMaxSnapAreaGrowth = 4.0;
+
+// Same plausibility rule for the click path: a result must never cover
+// essentially the whole screenshot.
+constexpr double kMaxClickSnapAreaFraction = 0.6;
+
 cv::Mat qImageToBgr(const QImage &image)
 {
     const QImage src = image.convertToFormat(QImage::Format_RGBA8888);
@@ -1023,6 +1033,15 @@ ObjectDetectResult detectObjectAt(const QImage &image, QPoint click)
     }
 
     std::vector<Candidate> sorted = deduplicateAndSort(all);
+    // Never snap a single click to essentially the whole screen — that is a
+    // window, not the object the user meant.
+    const double imageArea = static_cast<double>(ctx.bgr.cols) * ctx.bgr.rows;
+    sorted.erase(std::remove_if(sorted.begin(), sorted.end(),
+                                [imageArea](const Candidate &c) {
+                                    return static_cast<double>(c.box.area())
+                                           > kMaxClickSnapAreaFraction * imageArea;
+                                }),
+                 sorted.end());
     if (sorted.empty() || !std::isfinite(sorted.front().score)) {
         result.error = QCoreApplication::translate("ObjectDetect",
                                                    "No image or object found under the click — try circling instead.");
@@ -1089,9 +1108,12 @@ ObjectDetectResult detectFromLasso(const QImage &image, const QVector<QPointF> &
         if (!std::isfinite(c.score) || c.box.area() < 100)
             continue;
         const double candArea = c.box.area();
-        if (candArea < lassoArea * 0.35 || candArea > lassoArea * 2.2)
+        // Reject anything wildly larger than the drawn lasso (the whole window is
+        // the classic failure): kMaxSnapAreaGrowth is the hard ceiling, and 2.2
+        // keeps a small circle from jumping to a big parent frame.
+        const double maxSnapArea = std::min(kMaxSnapAreaGrowth, 2.2) * lassoArea;
+        if (candArea < lassoArea * 0.35 || candArea > maxSnapArea)
             continue;
-
         const cv::Rect inter = c.box & lassoBox;
         if (inter.width <= 0 || inter.height <= 0)
             continue;

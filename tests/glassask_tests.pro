@@ -7,6 +7,10 @@ PKGCONFIG += libsecret-1 tesseract lept
 # OpenCV modules listed explicitly: pkg-config opencv5 drags in opencv_viz (VTK).
 INCLUDEPATH += ../src /usr/include /usr/include/opencv5
 
+# EXPERIMENT object-detection (OpenCV), mirrors glassask.pro.
+INCLUDEPATH += /usr/include /usr/include/opencv5
+LIBS += -lopencv_saliency -lopencv_ximgproc -lopencv_geometry -lopencv_imgproc -lopencv_imgcodecs -lopencv_core
+
 HEADERS += \
     ../src/bridge.h \
     ../src/detect.h \

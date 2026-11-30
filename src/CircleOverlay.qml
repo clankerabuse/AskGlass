@@ -1239,13 +1239,15 @@ Window {
                         id: askField
                         Layout.fillWidth: true
                         Layout.preferredHeight: 36
-                        placeholderText: backend.chatOpen
-                                         ? qsTr("Follow up…")
-                                         : (overlay.hasTextSelection ? qsTr("Ask about this text…") : qsTr("Ask…"))
+                        // Material's style animates its placeholder up and out of the
+                        // box when the field gets focus or text ("FloatingPlaceholder"),
+                        // which lands it on top of our rounded background. Use an empty
+                        // placeholder and paint a static hint inside the field instead.
+                        placeholderText: ""
                         enabled: !backend.streaming
                         color: "#F2F2F7"
-                        placeholderTextColor: "#99E8E8ED"
                         font.pixelSize: 13
+                        verticalAlignment: TextInput.AlignVCenter
                         leftPadding: 12
                         rightPadding: 12
                         onAccepted: {
@@ -1258,6 +1260,21 @@ Window {
                         Keys.onEscapePressed: (event) => {
                             overlay.handleEscape()
                             event.accepted = true
+                        }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: askField.leftPadding
+                            anchors.right: parent.right
+                            anchors.rightMargin: askField.rightPadding
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: backend.chatOpen
+                                  ? qsTr("Follow up…")
+                                  : (overlay.hasTextSelection ? qsTr("Ask about this text…") : qsTr("Ask…"))
+                            color: "#99E8E8ED"
+                            opacity: askField.enabled ? 1 : 0.4
+                            elide: Text.ElideRight
+                            font.pixelSize: 13
+                            visible: !askField.text.length && !askField.preeditText
                         }
                         background: Rectangle {
                             radius: 10
