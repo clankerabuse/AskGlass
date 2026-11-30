@@ -2,8 +2,9 @@
 
 #include "bridge.h"
 #include "capture.h"
-#include "detect.h" // EXPERIMENT object-detection — remove with detect.* to drop feature
+#include "detect.h"
 #include "lasso.h"
+#include "ocr.h"
 #include "provider.h"
 #include "secrets.h"
 
@@ -12,6 +13,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLineF>
@@ -135,12 +137,51 @@ QVariantList Backend::strokePoints() const
     return list;
 }
 
+static void setRectPoints(QVector<QPointF> *points, const QRectF &rect)
+{
+    points->clear();
+    points->append(rect.topLeft());
+    points->append(rect.topRight());
+    points->append(rect.bottomRight());
+    points->append(rect.bottomLeft());
+    points->append(rect.topLeft());
+}
+
+qreal Backend::overlayW() const
+{
+    if (m_overlayWidth > 0)
+        return m_overlayWidth;
+    if (m_pendingOverlayWidth > 0)
+        return m_pendingOverlayWidth;
+    return m_freeze.isNull() ? 1 : m_freeze.width();
+}
+
+qreal Backend::overlayH() const
+{
+    if (m_overlayHeight > 0)
+        return m_overlayHeight;
+    if (m_pendingOverlayHeight > 0)
+        return m_pendingOverlayHeight;
+    return m_freeze.isNull() ? 1 : m_freeze.height();
+}
+
+QVariantMap Backend::selectionRect() const
+{
+    const QRectF r = Lasso::bounds(m_points);
+    QVariantMap map;
+    map.insert(QStringLiteral("x"), r.x());
+    map.insert(QStringLiteral("y"), r.y());
+    map.insert(QStringLiteral("width"), r.width());
+    map.insert(QStringLiteral("height"), r.height());
+    map.insert(QStringLiteral("valid"), r.isValid() && r.width() >= 4 && r.height() >= 4);
+    return map;
+}
+
 void Backend::setSettingsVisible(bool visible)
 {
     if (visible)
         setError({});
     if (m_settingsVisible == visible) {
-        // Re-emit so QML can raise an already-open settings window.
         if (visible)
             emit settingsChanged();
         return;
@@ -198,6 +239,46 @@ void Backend::setAuthMode(const QString &mode)
     emit settingsChanged();
 }
 
+void Backend::setSelectionMode(int mode)
+{
+    if (mode != CircleMode && mode != HighlightMode)
+        return;
+    if (m_selectionMode == mode)
+        return;
+    m_selectionMode = mode;
+    emit selectionModeChanged();
+
+    if (m_selectionMode == HighlightMode && !m_freeze.isNull() && !m_ocrDetecting && !m_fullOcrReady)
+        runOcr();
+}
+
+void Backend::setCandidateIndex(int index)
+{
+    if (index < 0 || index >= m_candidates.size() || index == m_candidateIndex)
+        return;
+    m_candidateIndex = index;
+    emit candidateIndexChanged();
+
+    const QVariantMap m = m_candidates.at(index).toMap();
+    const QRectF r(m.value("x").toReal(), m.value("y").toReal(),
+                   m.value("width").toReal(), m.value("height").toReal());
+    if (r.isValid() && r.width() >= 12 && r.height() >= 12) {
+        setRectPoints(&m_points, r);
+        emit strokeChanged();
+        finalizeSelection(overlayW(), overlayH());
+    }
+}
+
+void Backend::setOverlaySize(qreal w, qreal h)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    m_overlayWidth = w;
+    m_overlayHeight = h;
+    m_pendingOverlayWidth = w;
+    m_pendingOverlayHeight = h;
+}
+
 QString Backend::credentialForRequests(QString *error) const
 {
     if (m_settings.provider == QLatin1String("openai") && m_settings.authMode == QLatin1String("oauth")) {
@@ -239,9 +320,18 @@ void Backend::clearPreview()
     m_panelY = 0;
     m_chat.clear();
     m_answer.clear();
+    m_selectionKind.clear();
+    m_selectionConfidence = 0.0;
+    resetCandidates();
+    m_highlightedText.clear();
+    m_detectedWordBoxes.clear();
+    m_highlightedWordBoxes.clear();
     emit selectionChanged();
     emit answerChanged();
     emit chatChanged();
+    emit highlightedTextChanged();
+    emit wordBoxesChanged();
+    emit candidateIndexChanged();
 }
 
 void Backend::startCircle()
@@ -252,17 +342,42 @@ void Backend::startCircle()
     m_drawing = false;
     m_capturing = false;
     m_streaming = false;
+    m_smartClick = false;
     m_client->cancel();
     m_freeze = QImage();
     ++m_freezeToken;
+    m_lastOcrResult = OcrResult();
+    m_lastDetectResult = ObjectDetectResult();
+    m_fullOcrReady = false;
+    m_detectedWordBoxes.clear();
+    m_highlightedWordBoxes.clear();
     clearPreview();
 
-    // Live overlay first — screenshot only happens when the circle is finished.
-    m_overlayVisible = true;
+    m_capturing = true;
     emit capturingChanged();
     emit overlayChanged();
-    emit answerChanged();
     emit strokeChanged();
+    emit answerChanged();
+
+    (void)QtConcurrent::run([this] {
+        const CaptureResult capture = captureMonitorUnderCursor();
+        QMetaObject::invokeMethod(this, [this, capture] {
+            if (!m_capturing)
+                return;
+            m_capturing = false;
+            if (!capture.ok()) {
+                setError(capture.error);
+                emit capturingChanged();
+                emit overlayChanged();
+                return;
+            }
+            m_freeze = capture.image;
+            ++m_freezeToken;
+            m_overlayVisible = true;
+            emit capturingChanged();
+            emit overlayChanged();
+        }, Qt::QueuedConnection);
+    });
 }
 
 void Backend::dismiss()
@@ -274,10 +389,13 @@ void Backend::dismiss()
     m_points.clear();
     m_drawing = false;
     m_capturing = false;
+    m_smartClick = false;
+    m_lastOcrResult = OcrResult();
+    m_lastDetectResult = ObjectDetectResult();
+    m_fullOcrReady = false;
     m_answer.clear();
     clearPreview();
     setError({});
-    // Tear down everything Esc can leave hanging (settings + circle).
     if (m_settingsVisible) {
         m_settingsVisible = false;
         emit settingsChanged();
@@ -290,6 +408,7 @@ void Backend::dismiss()
     emit overlayChanged();
     emit strokeChanged();
     emit answerChanged();
+    emit selectionModeChanged();
 }
 
 void Backend::beginStroke(qreal x, qreal y)
@@ -300,13 +419,16 @@ void Backend::beginStroke(qreal x, qreal y)
     m_points.append(QPointF(x, y));
     m_drawing = true;
     m_answer.clear();
-    m_freeze = QImage();
-    ++m_freezeToken;
-    clearPreview();
+    m_preview = QImage();
+    m_highlightedText.clear();
+    m_highlightedWordBoxes.clear();
+    m_smartClick = false;
     setError({});
     emit overlayChanged();
     emit strokeChanged();
     emit answerChanged();
+    emit highlightedTextChanged();
+    emit wordBoxesChanged();
 }
 
 void Backend::addStrokePoint(qreal x, qreal y)
@@ -318,16 +440,250 @@ void Backend::addStrokePoint(qreal x, qreal y)
         return;
     m_points.append(point);
     emit strokeChanged();
+
+    if (m_selectionMode == HighlightMode && m_fullOcrReady)
+        updateLiveHighlight();
 }
 
-static void setRectPoints(QVector<QPointF> *points, const QRectF &rect)
+static qreal strokePathLength(const QVector<QPointF> &points)
 {
-    points->clear();
-    points->append(rect.topLeft());
-    points->append(rect.topRight());
-    points->append(rect.bottomRight());
-    points->append(rect.bottomLeft());
-    points->append(rect.topLeft());
+    qreal length = 0;
+    for (int i = 1; i < points.size(); ++i)
+        length += QLineF(points.at(i - 1), points.at(i)).length();
+    return length;
+}
+
+void Backend::endStroke(qreal overlayWidth, qreal overlayHeight)
+{
+    m_drawing = false;
+    emit strokeChanged();
+    if (m_capturing)
+        return;
+
+    m_pendingOverlayWidth = overlayWidth;
+    m_pendingOverlayHeight = overlayHeight;
+    if (m_overlayWidth <= 0) {
+        m_overlayWidth = overlayWidth;
+        m_overlayHeight = overlayHeight;
+    }
+
+    const QRectF bounds = Lasso::bounds(m_points);
+    const bool clickLike = m_points.size() < 3
+                           || strokePathLength(m_points) < 28.0
+                           || (bounds.width() < 12.0 && bounds.height() < 12.0);
+
+    m_smartClick = false;
+    if (clickLike) {
+        m_smartClick = true;
+        m_clickOverlay = m_points.isEmpty() ? QPointF() : m_points.first();
+    } else if (m_points.size() < 3) {
+        clearPreview();
+        return;
+    }
+
+    if (m_selectionMode == HighlightMode) {
+        finalizeHighlightSelection(overlayW(), overlayH());
+        return;
+    }
+
+    m_capturing = true;
+    emit capturingChanged();
+    runObjectDetection();
+}
+
+QVector<QPointF> Backend::imagePointsFromOverlay(const QVector<QPointF> &overlayPoints, qreal overlayWidth,
+                                                 qreal overlayHeight) const
+{
+    if (m_freeze.isNull())
+        return overlayPoints;
+    const qreal ow = overlayWidth > 0 ? overlayWidth : overlayW();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : overlayH();
+    const qreal sx = m_freeze.width() / std::max<qreal>(1.0, ow);
+    const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
+    QVector<QPointF> out;
+    out.reserve(overlayPoints.size());
+    for (const QPointF &p : overlayPoints)
+        out.append(QPointF(p.x() * sx, p.y() * sy));
+    return out;
+}
+
+QRectF Backend::overlayRectFromImage(const QRect &imageRect, qreal overlayWidth, qreal overlayHeight) const
+{
+    if (m_freeze.isNull())
+        return imageRect;
+    const qreal ow = overlayWidth > 0 ? overlayWidth : overlayW();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : overlayH();
+    const qreal sx = ow / std::max<qreal>(1.0, m_freeze.width());
+    const qreal sy = oh / std::max<qreal>(1.0, m_freeze.height());
+    return QRectF(imageRect.x() * sx, imageRect.y() * sy, imageRect.width() * sx, imageRect.height() * sy);
+}
+
+QRect Backend::currentImageSelection() const
+{
+    const QVector<QPointF> img = imagePointsFromOverlay(m_points, overlayW(), overlayH());
+    if (img.isEmpty())
+        return {};
+    return Lasso::bounds(img).toRect();
+}
+
+QVariantList Backend::boxesToOverlay(const QVector<QRect> &imageBoxes) const
+{
+    QVariantList list;
+    list.reserve(imageBoxes.size());
+    for (const QRect &r : imageBoxes) {
+        const QRectF o = overlayRectFromImage(r, overlayW(), overlayH());
+        QVariantMap m;
+        m.insert(QStringLiteral("x"), o.x());
+        m.insert(QStringLiteral("y"), o.y());
+        m.insert(QStringLiteral("width"), o.width());
+        m.insert(QStringLiteral("height"), o.height());
+        list.append(m);
+    }
+    return list;
+}
+
+void Backend::updateDetectedWordBoxes()
+{
+    QVector<QRect> boxes;
+    boxes.reserve(m_lastOcrResult.words.size());
+    for (const OcrWord &w : m_lastOcrResult.words)
+        boxes.append(w.box);
+    m_detectedWordBoxes = boxesToOverlay(boxes);
+}
+
+void Backend::updateHighlightedWordBoxes(const QVector<QRect> &imageBoxes)
+{
+    m_highlightedWordBoxes = boxesToOverlay(imageBoxes);
+}
+
+void Backend::resetCandidates()
+{
+    m_candidates.clear();
+    m_alternatives.clear();
+    m_candidateIndex = 0;
+}
+
+void Backend::updateSelectionFromResult(const ObjectDetectResult &result)
+{
+    m_lastDetectResult = result;
+    m_selectionKind = result.label;
+    m_selectionConfidence = result.confidence;
+
+    resetCandidates();
+    const QRectF primary = overlayRectFromImage(result.bounds, overlayW(), overlayH());
+    QVariantMap primaryMap;
+    primaryMap.insert(QStringLiteral("x"), primary.x());
+    primaryMap.insert(QStringLiteral("y"), primary.y());
+    primaryMap.insert(QStringLiteral("width"), primary.width());
+    primaryMap.insert(QStringLiteral("height"), primary.height());
+    m_candidates.append(primaryMap);
+
+    for (const QRect &a : result.alternatives) {
+        const QRectF r = overlayRectFromImage(a, overlayW(), overlayH());
+        QVariantMap m;
+        m.insert(QStringLiteral("x"), r.x());
+        m.insert(QStringLiteral("y"), r.y());
+        m.insert(QStringLiteral("width"), r.width());
+        m.insert(QStringLiteral("height"), r.height());
+        m_candidates.append(m);
+        m_alternatives.append(m);
+    }
+    emit candidateIndexChanged();
+}
+
+void Backend::runObjectDetection()
+{
+    const bool smartClick = m_smartClick;
+    const QPointF clickOverlay = m_clickOverlay;
+    const QVector<QPointF> points = m_points;
+    const QImage freeze = m_freeze;
+    const qreal overlayWidth = overlayW();
+    const qreal overlayHeight = overlayH();
+
+    (void)QtConcurrent::run([this, smartClick, clickOverlay, points, freeze, overlayWidth, overlayHeight] {
+        ObjectDetectResult result;
+        if (smartClick) {
+            const qreal sx = freeze.width() / std::max<qreal>(1.0, overlayWidth);
+            const qreal sy = freeze.height() / std::max<qreal>(1.0, overlayHeight);
+            const QPoint clickImage(qRound(clickOverlay.x() * sx), qRound(clickOverlay.y() * sy));
+            result = detectObjectAt(freeze, clickImage);
+
+            if (!result.ok()) {
+                const WindowPick pick = windowUnderCursor();
+                if (pick.ok()) {
+                    QRectF rect = pick.rect;
+                    rect.adjust(4, 4, -4, -4);
+                    if (rect.width() < 24 || rect.height() < 24)
+                        rect = pick.rect;
+                    result.bounds = rect.toRect();
+                    result.contour = {
+                        rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()
+                    };
+                    result.kind = DetectKind::UiRegion;
+                    result.label = QStringLiteral("Region");
+                    result.confidence = 0.75;
+                }
+            }
+        } else {
+            const QVector<QPointF> imagePoints = imagePointsFromOverlay(points, overlayWidth, overlayHeight);
+            result = detectFromLasso(freeze, imagePoints);
+            if (!result.ok()) {
+                const QRectF r = Lasso::bounds(imagePoints);
+                result.bounds = r.toRect();
+                result.contour = {r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+                result.kind = DetectKind::Freehand;
+                result.label = QStringLiteral("Region");
+                result.confidence = 0.5;
+            }
+        }
+
+        QMetaObject::invokeMethod(this, [this, result, overlayWidth, overlayHeight] {
+            if (!m_overlayVisible)
+                return;
+
+            m_capturing = false;
+            emit capturingChanged();
+
+            if (!result.ok() && result.error.isEmpty()) {
+                setError(tr("Could not detect anything — try circling or clicking a window."));
+                clearPreview();
+                return;
+            }
+            if (!result.ok()) {
+                setError(result.error);
+                clearPreview();
+                return;
+            }
+
+            updateSelectionFromResult(result);
+            m_candidateIndex = 0;
+            emit candidateIndexChanged();
+
+            const QRectF overlayRect = overlayRectFromImage(result.bounds, overlayWidth, overlayHeight);
+            setRectPoints(&m_points, overlayRect);
+            emit strokeChanged();
+            finalizeSelection(overlayWidth, overlayHeight);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::cycleCandidate(int direction)
+{
+    if (m_candidates.isEmpty())
+        return;
+    int idx = m_candidateIndex + direction;
+    idx = std::clamp(idx, 0, static_cast<int>(m_candidates.size()) - 1);
+    setCandidateIndex(idx);
+}
+
+void Backend::adjustSelection(qreal x, qreal y, qreal w, qreal h)
+{
+    if (w < 8 || h < 8)
+        return;
+    const QRectF rect(x, y, w, h);
+    setRectPoints(&m_points, rect);
+    emit strokeChanged();
+    finalizeSelection(overlayW(), overlayH());
 }
 
 void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
@@ -337,30 +693,20 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
         return;
     }
 
-    const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
-    const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
+    const qreal ow = overlayWidth > 0 ? overlayWidth : overlayW();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : overlayH();
 
-    // Force an axis-aligned rectangle — never keep irregular freehand / blob shapes.
     const QRectF overlayBounds = Lasso::bounds(m_points);
     setRectPoints(&m_points, overlayBounds);
     emit strokeChanged();
 
-    QVector<QPointF> imagePoints = m_points;
-    if (ow > 1 && oh > 1
-        && (qAbs(ow - m_freeze.width()) > 1.0 || qAbs(oh - m_freeze.height()) > 1.0)) {
-        const qreal sx = m_freeze.width() / ow;
-        const qreal sy = m_freeze.height() / oh;
-        for (QPointF &point : imagePoints) {
-            point.setX(point.x() * sx);
-            point.setY(point.y() * sy);
-        }
-    }
+    QVector<QPointF> imagePoints = imagePointsFromOverlay(m_points, overlayWidth, overlayHeight);
 
     m_preview = Lasso::cropMasked(m_freeze, imagePoints);
     ++m_previewToken;
 
     const QRectF bounds = overlayBounds;
-    constexpr qreal panelW = 340;
+    constexpr qreal panelW = 360;
     constexpr qreal panelH = 280;
     constexpr qreal gap = 16;
 
@@ -381,185 +727,210 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
     emit overlayChanged();
 }
 
-void Backend::captureAndFinalize(qreal overlayWidth, qreal overlayHeight)
-{
-    if (!m_overlayVisible || !m_capturing || (!m_smartClick && m_points.size() < 3)) {
-        m_capturing = false;
-        m_smartClick = false;
-        emit capturingChanged();
-        clearPreview();
-        return;
-    }
-
-    m_pendingOverlayWidth = overlayWidth;
-    m_pendingOverlayHeight = overlayHeight;
-
-    // grim off the GUI thread so Esc / dismiss stay responsive.
-    (void)QtConcurrent::run([this] {
-        const CaptureResult capture = captureMonitorUnderCursor();
-        QMetaObject::invokeMethod(this, [this, capture] {
-            if (!m_overlayVisible || !m_capturing) {
-                m_capturing = false;
-                emit capturingChanged();
-                return;
-            }
-            if (!capture.ok()) {
-                m_capturing = false;
-                m_points.clear();
-                emit capturingChanged();
-                emit strokeChanged();
-                setError(capture.error);
-                clearPreview();
-                return;
-            }
-            m_freeze = capture.image;
-            ++m_freezeToken;
-
-            if (m_smartClick) {
-                // Run detection on the GUI thread (needs OpenCV mats); keep it after grim returns.
-                if (!applySmartClickSelection(m_pendingOverlayWidth, m_pendingOverlayHeight)) {
-                    m_capturing = false;
-                    m_smartClick = false;
-                    m_points.clear();
-                    emit capturingChanged();
-                    emit strokeChanged();
-                    clearPreview();
-                    return;
-                }
-                m_smartClick = false;
-            } else {
-                // Rough freehand circle → snap to the image/object they were aiming at.
-                refineLassoSelection(m_pendingOverlayWidth, m_pendingOverlayHeight);
-            }
-
-            m_capturing = false;
-            emit capturingChanged();
-            finalizeSelection(m_pendingOverlayWidth, m_pendingOverlayHeight);
-            emit strokeChanged();
-        }, Qt::QueuedConnection);
-    });
-}
-
-static qreal strokePathLength(const QVector<QPointF> &points)
-{
-    qreal length = 0;
-    for (int i = 1; i < points.size(); ++i)
-        length += QLineF(points.at(i - 1), points.at(i)).length();
-    return length;
-}
-
-bool Backend::applySmartClickSelection(qreal overlayWidth, qreal overlayHeight)
-{
-    if (m_freeze.isNull())
-        return false;
-
-    const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
-    const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
-    const qreal sx = m_freeze.width() / std::max<qreal>(1.0, ow);
-    const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
-    const QPoint clickImage(qRound(m_clickOverlay.x() * sx), qRound(m_clickOverlay.y() * sy));
-
-    // 1) Detect under the click, always as a rectangle.
-    const ObjectDetectResult detected = detectObjectAt(m_freeze, clickImage);
-    if (detected.ok()) {
-        const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
-                                 detected.bounds.width() / sx, detected.bounds.height() / sy);
-        setRectPoints(&m_points, overlayRect);
-        emit strokeChanged();
-        setError({});
-        return true;
-    }
-
-    // 2) Fallback: Hyprland window under the pointer.
-    const WindowPick pick = windowUnderCursor();
-    if (pick.ok()) {
-        QRectF rect = pick.rect;
-        rect.adjust(4, 4, -4, -4);
-        if (rect.width() < 24 || rect.height() < 24)
-            rect = pick.rect;
-        setRectPoints(&m_points, rect);
-        emit strokeChanged();
-        setError({});
-        return true;
-    }
-
-    setError(detected.error.isEmpty()
-                 ? (pick.error.isEmpty() ? tr("Circle something, or click an image.") : pick.error)
-                 : detected.error);
-    return false;
-}
-
-void Backend::refineLassoSelection(qreal overlayWidth, qreal overlayHeight)
-{
-    if (m_freeze.isNull() || m_points.size() < 3)
-        return;
-
-    const qreal ow = overlayWidth > 0 ? overlayWidth : m_freeze.width();
-    const qreal oh = overlayHeight > 0 ? overlayHeight : m_freeze.height();
-    const qreal sx = m_freeze.width() / std::max<qreal>(1.0, ow);
-    const qreal sy = m_freeze.height() / std::max<qreal>(1.0, oh);
-
-    QVector<QPointF> imagePoints;
-    imagePoints.reserve(m_points.size());
-    for (const QPointF &p : m_points)
-        imagePoints.append(QPointF(p.x() * sx, p.y() * sy));
-
-    const ObjectDetectResult detected = detectFromLasso(m_freeze, imagePoints);
-    if (detected.ok()) {
-        const QRectF overlayRect(detected.bounds.x() / sx, detected.bounds.y() / sy,
-                                 detected.bounds.width() / sx, detected.bounds.height() / sy);
-        setRectPoints(&m_points, overlayRect);
-    } else {
-        // No confident snap — still expand the freehand path to its bounding rectangle.
-        setRectPoints(&m_points, Lasso::bounds(m_points));
-    }
-    setError({});
-    emit strokeChanged();
-}
-
-void Backend::endStroke(qreal overlayWidth, qreal overlayHeight)
-{
-    m_drawing = false;
-    emit strokeChanged();
-    if (m_capturing)
-        return;
-
-    const QRectF bounds = Lasso::bounds(m_points);
-    const bool clickLike = m_points.size() < 3
-                           || strokePathLength(m_points) < 28.0
-                           || (bounds.width() < 12.0 && bounds.height() < 12.0);
-
-    m_smartClick = false;
-    if (clickLike) {
-        m_smartClick = true;
-        m_clickOverlay = m_points.isEmpty() ? QPointF() : m_points.first();
-    } else if (m_points.size() < 3) {
-        clearPreview();
-        return;
-    }
-
-    // Hide tip/stroke for a frame so grim doesn't photograph our UI, then snap.
-    m_capturing = true;
-    m_pendingOverlayWidth = overlayWidth;
-    m_pendingOverlayHeight = overlayHeight;
-    emit capturingChanged();
-    QTimer::singleShot(48, this, [this] {
-        captureAndFinalize(m_pendingOverlayWidth, m_pendingOverlayHeight);
-    });
-}
-
 void Backend::clearStroke()
 {
     m_points.clear();
     m_drawing = false;
     m_capturing = false;
-    m_freeze = QImage();
-    ++m_freezeToken;
-    clearPreview();
+    m_smartClick = false;
+    m_preview = QImage();
+    m_highlightedText.clear();
+    m_highlightedWordBoxes.clear();
+    m_selectionKind.clear();
+    m_selectionConfidence = 0.0;
+    resetCandidates();
     setError({});
     emit capturingChanged();
     emit overlayChanged();
     emit strokeChanged();
+    emit selectionChanged();
+    emit highlightedTextChanged();
+    emit wordBoxesChanged();
+    emit candidateIndexChanged();
+}
+
+void Backend::runOcr()
+{
+    if (m_freeze.isNull() || m_ocrDetecting)
+        return;
+    m_ocrDetecting = true;
+    m_fullOcrReady = false;
+    emit ocrDetectingChanged();
+
+    const QImage freeze = m_freeze;
+    (void)QtConcurrent::run([this, freeze] {
+        const OcrResult result = recognizeTextRegions(freeze);
+        QMetaObject::invokeMethod(this, [this, result] {
+            if (!m_overlayVisible)
+                return;
+            m_lastOcrResult = result;
+            m_ocrDetecting = false;
+            m_fullOcrReady = result.ok();
+            if (result.ok())
+                updateDetectedWordBoxes();
+            else
+                m_detectedWordBoxes.clear();
+            emit ocrDetectingChanged();
+            emit wordBoxesChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::updateLiveHighlight()
+{
+    if (!m_fullOcrReady || m_freeze.isNull() || m_points.size() < 2)
+        return;
+    const QVector<QPointF> imagePoints = imagePointsFromOverlay(m_points, overlayW(), overlayH());
+    const QVector<QRect> boxes = matchedWordBoxes(m_lastOcrResult, imagePoints, 18.0);
+    updateHighlightedWordBoxes(boxes);
+    emit wordBoxesChanged();
+}
+
+void Backend::finalizeHighlightSelection(qreal overlayWidth, qreal overlayHeight)
+{
+    if (m_freeze.isNull() || m_points.size() < 2)
+        return;
+
+    const QVector<QPointF> imagePoints = imagePointsFromOverlay(m_points, overlayWidth, overlayHeight);
+    const QRectF overlayBounds = Lasso::bounds(m_points);
+    const qreal ow = overlayWidth > 0 ? overlayWidth : overlayW();
+    const qreal oh = overlayHeight > 0 ? overlayHeight : overlayH();
+
+    auto applyResult = [this, overlayWidth, overlayHeight, overlayBounds, ow, oh](const OcrResult &ocr,
+                                                                                  const QVector<QPointF> &strokeImagePoints) {
+        const QString text = extractHighlightedText(ocr, strokeImagePoints, 18.0);
+        m_highlightedText = text;
+
+        QVector<QRect> boxes = matchedWordBoxes(ocr, strokeImagePoints, 18.0);
+        if (boxes.isEmpty())
+            boxes = matchedWordBoxes(ocr, strokeImagePoints, 48.0);
+        updateHighlightedWordBoxes(boxes);
+
+        QRect unionBox;
+        for (const QRect &r : boxes)
+            unionBox = unionBox.isNull() ? r : unionBox.united(r);
+
+        if (!unionBox.isNull()) {
+            setRectPoints(&m_points, overlayRectFromImage(unionBox, overlayWidth, overlayHeight));
+        } else {
+            setRectPoints(&m_points, overlayBounds);
+        }
+        emit strokeChanged();
+
+        m_preview = Lasso::cropMasked(m_freeze, imagePointsFromOverlay(m_points, overlayWidth, overlayHeight));
+        ++m_previewToken;
+
+        constexpr qreal panelW = 360;
+        constexpr qreal panelH = 240;
+        constexpr qreal gap = 16;
+        const QRectF bounds = Lasso::bounds(m_points);
+        qreal x = bounds.right() + gap;
+        qreal y = bounds.center().y() - panelH / 2.0;
+        if (x + panelW > ow)
+            x = bounds.left() - panelW - gap;
+        if (x < gap)
+            x = gap;
+        if (y < gap)
+            y = gap;
+        if (y + panelH > oh)
+            y = oh - panelH - gap;
+        m_panelX = x;
+        m_panelY = y;
+        m_selectionKind = QStringLiteral("Text");
+        m_selectionConfidence = 0.9;
+
+        emit selectionChanged();
+        emit highlightedTextChanged();
+        emit wordBoxesChanged();
+        emit overlayChanged();
+    };
+
+    if (m_fullOcrReady) {
+        applyResult(m_lastOcrResult, imagePoints);
+        return;
+    }
+
+    // ROI OCR fallback on the stroke band (map overlayBounds to image coordinates).
+    m_ocrDetecting = true;
+    emit ocrDetectingChanged();
+    const QImage freeze = m_freeze;
+    const QRectF imgBounds = Lasso::bounds(imagePoints);
+    QRect roi = imgBounds.toAlignedRect();
+    roi.adjust(-24, -24, 24, 24);
+    roi = roi.intersected(freeze.rect());
+    (void)QtConcurrent::run([this, freeze, roi, applyResult, imagePoints]() mutable {
+        const OcrResult result = recognizeTextRegions(freeze, roi);
+        QMetaObject::invokeMethod(this, [this, result, applyResult, imagePoints]() mutable {
+            if (!m_overlayVisible)
+                return;
+            m_ocrDetecting = false;
+            emit ocrDetectingChanged();
+            if (result.ok())
+                applyResult(result, imagePoints);
+            else {
+                m_highlightedText.clear();
+                m_highlightedWordBoxes.clear();
+                setError(tr("No text was detected in the highlighted area."));
+                emit highlightedTextChanged();
+                emit wordBoxesChanged();
+            }
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::extractTextFromSelection()
+{
+    if (m_freeze.isNull() || m_points.size() < 3)
+        return;
+    m_ocrDetecting = true;
+    emit ocrDetectingChanged();
+
+    const QImage freeze = m_freeze;
+    const QRect roi = currentImageSelection();
+    (void)QtConcurrent::run([this, freeze, roi] {
+        const OcrResult result = recognizeTextRegions(freeze, roi);
+        QMetaObject::invokeMethod(this, [this, result, roi] {
+            if (!m_overlayVisible)
+                return;
+            m_ocrDetecting = false;
+            emit ocrDetectingChanged();
+            if (!result.ok()) {
+                setError(tr("No text was found in the selection."));
+                return;
+            }
+
+            m_highlightedText = result.fullText;
+            QVector<QRect> boxes;
+            boxes.reserve(result.words.size());
+            for (const OcrWord &w : result.words)
+                boxes.append(w.box);
+            updateHighlightedWordBoxes(boxes);
+
+            m_selectionKind = QStringLiteral("Text");
+            m_selectionConfidence = 0.9;
+
+            // Keep the existing selection rect/preview, just update the panel text.
+            emit highlightedTextChanged();
+            emit wordBoxesChanged();
+            emit selectionChanged();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::copyHighlightedText()
+{
+    if (m_highlightedText.isEmpty())
+        return;
+    if (QClipboard *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(m_highlightedText);
+}
+
+void Backend::askHighlighted(const QString &prompt)
+{
+    if (m_highlightedText.isEmpty() || m_preview.isNull())
+        return;
+    const QString context = m_highlightedText;
+    submitAsk(prompt + QStringLiteral("\n\n") + context);
 }
 
 void Backend::submitAsk(const QString &prompt)
@@ -660,7 +1031,6 @@ void Backend::refreshModels()
     QString error;
     const QString apiKey = credentialForRequests(&error);
     if (apiKey.isEmpty()) {
-        // Quietly skip — Settings already shows "Not connected".
         m_models.clear();
         emit modelsChanged();
         return;
@@ -701,6 +1071,8 @@ QString Backend::checkJson() const
     object.insert("ok", true);
     object.insert("grim", !QStandardPaths::findExecutable("grim").isEmpty());
     object.insert("hyprctl", !QStandardPaths::findExecutable("hyprctl").isEmpty());
+    object.insert("tesseract", !QStandardPaths::findExecutable("tesseract").isEmpty());
+    object.insert("tessdata", QFile::exists(QStringLiteral("/usr/share/tessdata/eng.traineddata")));
     object.insert("provider", m_settings.provider);
     object.insert("model", m_settings.model);
     object.insert("keySet", Secrets::hasKey(m_settings.provider));
@@ -732,10 +1104,9 @@ void Backend::setOverlayInputRegion(QObject *windowObject, bool clipToRect, qrea
     if (!quick)
         return;
     if (!clipToRect || w < 8 || h < 8) {
-        quick->setMask(QRegion()); // full-surface input (drawing mode)
+        quick->setMask(QRegion());
         return;
     }
-    // After selection: only the chat panel receives clicks; desktop is usable elsewhere.
     quick->setMask(QRegion(QRect(qRound(x), qRound(y), qRound(w), qRound(h))));
 }
 

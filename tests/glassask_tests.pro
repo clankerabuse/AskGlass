@@ -1,13 +1,17 @@
 QT += core gui network testlib
-CONFIG += c++17 testcase
+CONFIG += c++17 testcase link_pkgconfig
 TARGET = glassask_tests
 TEMPLATE = app
 
-INCLUDEPATH += ../src
+PKGCONFIG += libsecret-1 tesseract lept
+# OpenCV modules listed explicitly: pkg-config opencv5 drags in opencv_viz (VTK).
+INCLUDEPATH += ../src /usr/include /usr/include/opencv5
 
 HEADERS += \
     ../src/bridge.h \
+    ../src/detect.h \
     ../src/lasso.h \
+    ../src/ocr.h \
     ../src/provider.h \
     ../src/settingsstore.h \
     ../src/theme.h \
@@ -16,8 +20,12 @@ HEADERS += \
 SOURCES += \
     glassask_tests.cpp \
     ../src/bridge.cpp \
+    ../src/detect.cpp \
     ../src/lasso.cpp \
+    ../src/ocr.cpp \
     ../src/provider.cpp \
     ../src/settingsstore.cpp \
     ../src/theme.cpp \
     ../src/translator.cpp
+
+LIBS += -lopencv_saliency -lopencv_ximgproc -lopencv_geometry -lopencv_imgproc -lopencv_imgcodecs -lopencv_core
