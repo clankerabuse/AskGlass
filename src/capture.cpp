@@ -116,6 +116,55 @@ CaptureResult captureMonitorUnderCursor(const QString &hyprctlPath, const QStrin
     return result;
 }
 
+CaptureResult captureKde(const CaptureTarget &target)
+{
+    CaptureResult result;
+    const QString spectacle = QStandardPaths::findExecutable("spectacle");
+    if (spectacle.isEmpty()) {
+        result.error = QObject::tr("Spectacle was not found. Install KDE's Spectacle to capture the screen.");
+        return result;
+    }
+
+    QTemporaryFile file(QDir::tempPath() + "/glassask-XXXXXX.png");
+    file.setAutoRemove(true);
+    if (!file.open()) {
+        result.error = QObject::tr("Could not create a temporary capture file.");
+        return result;
+    }
+    const QString path = file.fileName();
+    file.close();
+
+    QString error;
+    run(spectacle, {"-b", "-n", "-f", "-o", path}, &error);
+    if (!error.isEmpty()) {
+        result.error = error;
+        return result;
+    }
+
+    QImage image(path);
+    if (image.isNull()) {
+        result.error = QObject::tr("The screenshot could not be read.");
+        return result;
+    }
+
+    const qreal ratio = target.devicePixelRatio > 0 ? target.devicePixelRatio : 1.0;
+    const QRect crop(qRound(target.geometry.x() * ratio), qRound(target.geometry.y() * ratio),
+                     qRound(target.geometry.width() * ratio), qRound(target.geometry.height() * ratio));
+    const QRect bounded = crop.intersected(image.rect());
+    if (bounded.isEmpty()) {
+        result.error = QObject::tr("The screenshot did not include the monitor under the pointer.");
+        return result;
+    }
+
+    result.image = image.copy(bounded);
+    result.monitorName = target.screenName;
+    result.monitorX = target.geometry.x();
+    result.monitorY = target.geometry.y();
+    result.monitorW = target.geometry.width();
+    result.monitorH = target.geometry.height();
+    return result;
+}
+
 WindowPick windowUnderCursor(const QString &hyprctlPath)
 {
     WindowPick result;

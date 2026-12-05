@@ -12,6 +12,7 @@
 #include <LayerShellQt/Window>
 
 #include <QClipboard>
+#include <QCursor>
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -20,6 +21,7 @@
 #include <QLineF>
 #include <QQuickWindow>
 #include <QRegion>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -354,14 +356,36 @@ void Backend::startCircle()
     m_highlightedWordBoxes.clear();
     clearPreview();
 
+    const Desktop desktop = detectDesktop();
+    if (desktop == Desktop::Unknown) {
+        setError(tr("GlassAsk supports Hyprland and KDE Plasma (Wayland)."));
+        emit capturingChanged();
+        emit overlayChanged();
+        return;
+    }
+
+    // Qt screen/cursor APIs must be read here, on the GUI thread. Only plain
+    // data crosses into the capture worker.
+    CaptureTarget target;
+    QScreen *cursorScreen = QGuiApplication::screenAt(QCursor::pos());
+    if (!cursorScreen)
+        cursorScreen = QGuiApplication::primaryScreen();
+    if (cursorScreen) {
+        target.screenName = cursorScreen->name();
+        target.geometry = cursorScreen->geometry();
+        target.devicePixelRatio = cursorScreen->devicePixelRatio();
+    }
+    target.cursorGlobal = QCursor::pos();
+
     m_capturing = true;
     emit capturingChanged();
     emit overlayChanged();
     emit strokeChanged();
     emit answerChanged();
 
-    (void)QtConcurrent::run([this] {
-        const CaptureResult capture = captureMonitorUnderCursor();
+    (void)QtConcurrent::run([this, desktop, target] {
+        const CaptureResult capture = desktop == Desktop::Kde ? captureKde(target)
+                                                              : captureMonitorUnderCursor();
         QMetaObject::invokeMethod(this, [this, capture] {
             if (!m_capturing)
                 return;
