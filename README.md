@@ -12,14 +12,22 @@ Inspired by Pixel’s circle-to-search flow — not Sign in with ChatGPT.
 - Highlighter mode: drag across text, get the text (Tesseract OCR, dark mode aware)
 - Single-line ask bar; streamed vision answers with text + image context
 - Providers: **Cursor (subscription sign-in)**, OpenAI/ChatGPT OAuth or API key, Anthropic, Gemini, OpenRouter, OpenCode, custom
-- Keys / OAuth tokens in Secret Service; Omarchy theme accent + Hyprland rounding
+- Keys / OAuth tokens in Secret Service; follows the Omarchy theme or KDE color scheme
 - Tray daemon + CLI
 
 ## Requirements
 
-Omarchy / Hyprland with `grim`, Qt 6, `layer-shell-qt`, `libsecret`, OpenCV
-(`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and Tesseract +
-Leptonica (with `tessdata` installed) for OCR.
+GlassAsk runs on **Omarchy / Hyprland** and **KDE Plasma 6 (Wayland)**.
+
+- Hyprland: `grim`
+- KDE Plasma 6: `spectacle`, `xdg-desktop-portal-kde`, and `layer-shell-qt`
+  (KWin supports layer shell). KWallet provides the Secret Service; the first
+  time you save a key Plasma prompts you to create a wallet — that's expected.
+- Both: Qt 6, `layer-shell-qt`, `libsecret`, OpenCV
+  (`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and Tesseract +
+  Leptonica (with `tessdata` installed) for OCR.
+
+X11 and Plasma 5 are not supported.
 
 ## Build
 
@@ -48,7 +56,7 @@ up for you, and you can re-run it on its own any time:
 ./bin/install-bind --force  # add ours even if that key is already taken
 ```
 
-It appends this line to `~/.config/hypr/bindings.lua`:
+On Hyprland it appends this line to `~/.config/hypr/bindings.lua`:
 
 ```lua
 o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
@@ -56,6 +64,13 @@ o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
 
 (`SUPER + PRINT` stays Omarchy’s color picker.) Point the key somewhere else by
 editing that line; `install-bind` will not touch an existing GlassAsk bind.
+
+On KDE Plasma, `install-bind` installs and enables a small KWin script that calls
+the running daemon over D-Bus (`org.glassask`). KWin loads new scripts at
+startup, so if the shortcut doesn't work immediately, log out and back in. You
+can always set it manually: **System Settings → Shortcuts → Add New → Command or
+Script**, enter `glassask circle`, and assign `Meta+Shift+Print`. If the key is
+already taken, Plasma shows the shortcut as unbound there.
 
 ## Use it
 
@@ -66,6 +81,16 @@ editing that line; `install-bind` will not touch an existing GlassAsk bind.
 5. Escape dismisses. Copy from the answer panel when done.
 
 No lasso means the whole monitor is sent.
+
+## Platform notes
+
+- **KDE Plasma 6 (Wayland):** screen capture uses Spectacle's fullscreen shot and
+  crops to the monitor under the pointer. Mixed-DPI multi-monitor setups can crop
+  off when screens use different scale factors; equal scales are fine.
+- **Window snap is Hyprland-only.** On KDE, click-to-snap still finds images,
+  text blocks, and objects with OpenCV; clicking empty desktop just reports that
+  nothing was detected.
+- No X11 or Plasma 5 support.
 
 ## Shortcuts
 
@@ -78,7 +103,7 @@ No lasso means the whole monitor is sent.
 
 ## Architecture
 
-`src/backend.cpp` owns the overlay session. `src/capture.cpp` uses `grim` + `hyprctl`. `src/lasso.cpp` crops the path. `src/provider.cpp` talks to each API. QML is the overlay and settings only.
+`src/backend.cpp` owns the overlay session. `src/capture.cpp` uses `grim` + `hyprctl` on Hyprland and Spectacle on KDE. `src/lasso.cpp` crops the path. `src/provider.cpp` talks to each API. QML is the overlay and settings only.
 
 ## License
 

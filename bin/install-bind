@@ -96,8 +96,11 @@ if [ -f "$KWIN_META" ] && ! grep -q '"Id": "glassask"' "$KWIN_META" && [ "$FORCE
     exit 1
 fi
 
-mkdir -p "$KWIN_DIR/contents/code"
-cat >"$KWIN_META" <<'EOF'
+if [ -f "$KWIN_MAIN" ] && grep -q 'GlassaskCircle' "$KWIN_MAIN" && [ "$FORCE" -eq 0 ]; then
+    echo "glassask: GlassAsk's KWin script is already installed in $KWIN_DIR — leaving it alone."
+else
+    mkdir -p "$KWIN_DIR/contents/code"
+    cat >"$KWIN_META" <<'EOF'
 {
     "KPackageStructure": "KWin/Script",
     "KPlugin": {
@@ -110,7 +113,7 @@ cat >"$KWIN_META" <<'EOF'
     "X-Plasma-API": "javascript"
 }
 EOF
-cat >"$KWIN_MAIN" <<'EOF'
+    cat >"$KWIN_MAIN" <<'EOF'
 // GlassAsk: circle-to-ask. Added by bin/install-bind.
 function glassaskCircle() {
     callDBus("org.glassask", "/glassask", "org.glassask", "circle");
@@ -121,6 +124,8 @@ if (typeof registerShortcut === "function") {
     KWin.registerShortcut("GlassaskCircle", "GlassAsk — Circle to ask", "Meta+Shift+Print", glassaskCircle);
 }
 EOF
+    echo "glassask: installed KWin script in $KWIN_DIR"
+fi
 
 if [ -n "$KWCONFIG" ]; then
     "$KWCONFIG" --file kwinrc --group Plugins --key glassaskEnabled true
@@ -131,7 +136,6 @@ if [ -n "$QDBUS" ]; then
     "$QDBUS" org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
 fi
 
-echo "glassask: installed KWin script in $KWIN_DIR"
 echo "glassask: if the shortcut is not active yet, log out and back in — KWin loads new scripts at startup."
 echo "glassask: manual fallback: System Settings → Shortcuts → Add New → Command or Script →"
 echo "glassask:   enter \"$COMMAND\" → assign $KEY."

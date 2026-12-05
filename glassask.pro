@@ -1,4 +1,4 @@
-QT += core gui qml quick quickcontrols2 dbus network concurrent
+QT += core gui widgets qml quick quickcontrols2 dbus network concurrent
 
 CONFIG += c++17 release link_pkgconfig
 PKGCONFIG += libsecret-1 tesseract lept

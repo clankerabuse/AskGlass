@@ -4,9 +4,9 @@
 #include "theme.h"
 #include "translator.h"
 
+#include <QApplication>
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
-#include <QGuiApplication>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -94,7 +94,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setApplicationName("glassask");
     app.setApplicationVersion("0.1.0");
     app.setOrganizationName("glassask");
