@@ -8,6 +8,7 @@ Inspired by Pixel’s circle-to-search flow — not Sign in with ChatGPT.
 
 - `Super + Shift + Print` opens a fullscreen frozen overlay
 - Freehand lasso, or click to snap to a detected object / image / text block
+  (window snap is Hyprland-only; KDE snaps to images and objects)
 - Highlighter mode: drag across text, get the text (Tesseract OCR, dark mode aware)
 - Single-line ask bar; streamed vision answers with text + image context
 - Providers: **Cursor (subscription sign-in)**, OpenAI/ChatGPT OAuth or API key, Anthropic, Gemini, OpenRouter, OpenCode, custom

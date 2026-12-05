@@ -1,5 +1,7 @@
 #include "capture.h"
 
+#include "session.h"
+
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -168,6 +170,10 @@ CaptureResult captureKde(const CaptureTarget &target)
 WindowPick windowUnderCursor(const QString &hyprctlPath)
 {
     WindowPick result;
+    if (detectDesktop() != Desktop::Hyprland) {
+        result.error = QObject::tr("Window snap is only supported on Hyprland.");
+        return result;
+    }
     const QString hyprctl = hyprctlPath.isEmpty() ? QStandardPaths::findExecutable("hyprctl") : hyprctlPath;
     if (hyprctl.isEmpty()) {
         result.error = QObject::tr("hyprctl was not found. GlassAsk needs Hyprland.");
