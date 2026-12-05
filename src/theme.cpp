@@ -1,6 +1,8 @@
 // Theme watching follows Omacut (MIT, David Heinemeier Hansson).
 #include "theme.h"
 
+#include "session.h"
+
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -8,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <cmath>
 
@@ -15,6 +18,12 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory)
 {
+    const QString omarchyDirectory = QDir::homePath() + "/.local/state/omarchy/current";
+    m_kdeMode = detectDesktop() == Desktop::Kde && directory.isEmpty()
+                && !QFileInfo::exists(omarchyDirectory);
+    if (m_kdeMode)
+        m_radius = 12;
+
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -76,6 +85,86 @@ QString Theme::readAccent(const QString &path)
     return "#FFD60A";
 }
 
+QString Theme::readKdeAccent(const QString &kdeglobalsPath, const QStringList &colorSchemeDirectories)
+{
+    auto normalizeColor = [](const QString &value) {
+        const QString trimmed = value.trimmed();
+        static const QRegularExpression hex("^#[0-9a-fA-F]{6}$");
+        if (hex.match(trimmed).hasMatch())
+            return trimmed;
+        const QStringList parts = trimmed.split(',');
+        if (parts.size() != 3)
+            return QString();
+        bool ok = false;
+        const int red = parts.at(0).trimmed().toInt(&ok);
+        if (!ok)
+            return QString();
+        const int green = parts.at(1).trimmed().toInt(&ok);
+        if (!ok)
+            return QString();
+        const int blue = parts.at(2).trimmed().toInt(&ok);
+        if (!ok)
+            return QString();
+        return QColor(red, green, blue).name(QColor::HexRgb);
+    };
+
+    QString scheme;
+    auto readSettings = [&](const QString &path) {
+        QSettings settings(path, QSettings::IniFormat);
+        auto readString = [&](const QString &key) {
+            const QVariant value = settings.value(key);
+            if (value.typeId() == QMetaType::QStringList)
+                return value.toStringList().join(',');
+            return value.toString();
+        };
+        auto general = [&](const QString &key) {
+            // QSettings maps the INI [General] section onto top-level keys.
+            QString value = readString("General/" + key);
+            if (value.isEmpty())
+                value = readString(key);
+            return value;
+        };
+        const QString accent = normalizeColor(general("AccentColor"));
+        if (!accent.isEmpty())
+            return accent;
+        if (scheme.isEmpty())
+            scheme = general("ColorScheme").trimmed();
+        return QString();
+    };
+
+    QString accent = readSettings(kdeglobalsPath);
+    if (!accent.isEmpty())
+        return accent;
+
+    // Plasma stores the default scheme in kdedefaults rather than the user's
+    // kdeglobals on some installs.
+    const QString defaultsPath = QFileInfo(kdeglobalsPath).absolutePath() + "/kdedefaults/kdeglobals";
+    if (defaultsPath != kdeglobalsPath) {
+        accent = readSettings(defaultsPath);
+        if (!accent.isEmpty())
+            return accent;
+    }
+
+    QStringList directories = colorSchemeDirectories;
+    if (directories.isEmpty()) {
+        directories << QDir::homePath() + "/.local/share/color-schemes"
+                    << QStringLiteral("/usr/share/color-schemes");
+    }
+    if (!scheme.isEmpty()) {
+        for (const QString &directory : directories) {
+            QSettings colors(directory + "/" + scheme + ".colors", QSettings::IniFormat);
+            const QVariant value = colors.value("Colors:Selection/BackgroundNormal");
+            const QString normalized = value.typeId() == QMetaType::QStringList
+                                           ? value.toStringList().join(',')
+                                           : value.toString();
+            accent = normalizeColor(normalized);
+            if (!accent.isEmpty())
+                return accent;
+        }
+    }
+    return "#3DAEE9";
+}
+
 QString Theme::accentForeground() const
 {
     const QColor c(m_accent);
@@ -90,6 +179,22 @@ void Theme::reload()
     const auto paths = m_watcher.files() + m_watcher.directories();
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
+
+    if (m_kdeMode) {
+        const QString config = QDir::homePath() + "/.config";
+        const QStringList candidates{config + "/kdeglobals", config + "/kdedefaults/package",
+                                     config + "/kdedefaults"};
+        for (const auto &path : candidates)
+            if (QFileInfo::exists(path))
+                m_watcher.addPath(path);
+
+        const auto accent = readKdeAccent(config + "/kdeglobals");
+        if (accent != m_accent) {
+            m_accent = accent;
+            emit changed();
+        }
+        return;
+    }
 
     QString ancestor = m_directory;
     while (!QFileInfo::exists(ancestor) && ancestor != "/")

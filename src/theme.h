@@ -3,6 +3,7 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QProcess>
+#include <QStringList>
 #include <QTimer>
 
 class Theme : public QObject {
@@ -20,6 +21,8 @@ public:
     int radius() const { return m_radius; }
 
     static QString readAccent(const QString &path);
+    static QString readKdeAccent(const QString &kdeglobalsPath,
+                                 const QStringList &colorSchemeDirectories = {});
 
 signals:
     void changed();
@@ -30,6 +33,7 @@ private:
 
     QString m_directory;
     QString m_accent = "#FFD60A";
+    bool m_kdeMode = false;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;

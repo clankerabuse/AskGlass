@@ -169,6 +169,35 @@ private slots:
         QTRY_COMPARE(theme.radius(), 6);
     }
 
+    void themeReadsKdeAccent()
+    {
+        QTemporaryDir dir;
+        QFile kdeglobals(dir.filePath("kdeglobals"));
+        QVERIFY(kdeglobals.open(QIODevice::WriteOnly));
+        kdeglobals.write("[General]\nAccentColor=#112233\n");
+        kdeglobals.close();
+
+        QCOMPARE(Theme::readKdeAccent(kdeglobals.fileName()), QString("#112233"));
+    }
+
+    void themeReadsKdeColorScheme()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("color-schemes"));
+        QFile scheme(dir.filePath("color-schemes/Test.colors"));
+        QVERIFY(scheme.open(QIODevice::WriteOnly));
+        scheme.write("[Colors:Selection]\nBackgroundNormal=61,174,233\n");
+        scheme.close();
+
+        QFile kdeglobals(dir.filePath("kdeglobals"));
+        QVERIFY(kdeglobals.open(QIODevice::WriteOnly));
+        kdeglobals.write("[General]\nColorScheme=Test\n");
+        kdeglobals.close();
+
+        QCOMPARE(Theme::readKdeAccent(kdeglobals.fileName(), {dir.filePath("color-schemes")}),
+                 QString("#3daee9"));
+    }
+
     void translatorFallsBackToEnglish()
     {
         QTemporaryDir dir;

@@ -17,6 +17,7 @@ HEADERS += \
     ../src/lasso.h \
     ../src/ocr.h \
     ../src/provider.h \
+    ../src/session.h \
     ../src/settingsstore.h \
     ../src/theme.h \
     ../src/translator.h
@@ -28,6 +29,7 @@ SOURCES += \
     ../src/lasso.cpp \
     ../src/ocr.cpp \
     ../src/provider.cpp \
+    ../src/session.cpp \
     ../src/settingsstore.cpp \
     ../src/theme.cpp \
     ../src/translator.cpp
