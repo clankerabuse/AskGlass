@@ -40,6 +40,14 @@ X11 and Plasma 5 are not supported.
 ./build/glassask check --json
 ```
 
+Or use the convenience launcher, which builds first if needed:
+
+```sh
+./start.sh                # tray daemon
+./start.sh circle         # overlay
+./start.sh settings       # settings
+```
+
 Install into the launcher:
 
 ```sh
