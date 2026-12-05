@@ -58,6 +58,81 @@ if [ -f "$CONF" ]; then
     exit 0
 fi
 
-echo "glassask: no Hyprland config found under $HYPR_DIR; add this yourself:"
-printf '  o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
-exit 1
+echo "glassask: no Hyprland config found under $HYPR_DIR."
+
+KDE=0
+case "${XDG_CURRENT_DESKTOP:-}" in
+    *KDE*|*kde*) KDE=1 ;;
+esac
+[ -n "${KDE_FULL_SESSION:-}" ] && KDE=1
+
+if [ "$KDE" -eq 0 ]; then
+    echo "glassask: add this yourself to your Hyprland config:"
+    printf '  o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
+    exit 1
+fi
+
+# KDE Plasma: install a KWin script that calls the daemon over D-Bus.
+KWIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/scripts/glassask"
+KWIN_META="$KWIN_DIR/metadata.json"
+KWIN_MAIN="$KWIN_DIR/contents/code/main.js"
+
+KWCONFIG=""
+if command -v kwriteconfig6 >/dev/null 2>&1; then
+    KWCONFIG=kwriteconfig6
+elif command -v kwriteconfig5 >/dev/null 2>&1; then
+    KWCONFIG=kwriteconfig5
+fi
+QDBUS=""
+if command -v qdbus6 >/dev/null 2>&1; then
+    QDBUS=qdbus6
+elif command -v qdbus >/dev/null 2>&1; then
+    QDBUS=qdbus
+fi
+
+if [ -f "$KWIN_META" ] && ! grep -q '"Id": "glassask"' "$KWIN_META" && [ "$FORCE" -eq 0 ]; then
+    echo "glassask: $KWIN_DIR already exists and is not ours — leaving it alone."
+    echo "glassask: re-run with --force to replace it."
+    exit 1
+fi
+
+mkdir -p "$KWIN_DIR/contents/code"
+cat >"$KWIN_META" <<'EOF'
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "glassask",
+        "Name": "GlassAsk",
+        "Description": "Circle to ask with GlassAsk",
+        "Version": "0.1.0",
+        "License": "MIT"
+    },
+    "X-Plasma-API": "javascript"
+}
+EOF
+cat >"$KWIN_MAIN" <<'EOF'
+// GlassAsk: circle-to-ask. Added by bin/install-bind.
+function glassaskCircle() {
+    callDBus("org.glassask", "/glassask", "org.glassask", "circle");
+}
+if (typeof registerShortcut === "function") {
+    registerShortcut("GlassaskCircle", "GlassAsk — Circle to ask", "Meta+Shift+Print", glassaskCircle);
+} else if (typeof KWin !== "undefined" && KWin.registerShortcut) {
+    KWin.registerShortcut("GlassaskCircle", "GlassAsk — Circle to ask", "Meta+Shift+Print", glassaskCircle);
+}
+EOF
+
+if [ -n "$KWCONFIG" ]; then
+    "$KWCONFIG" --file kwinrc --group Plugins --key glassaskEnabled true
+else
+    echo "glassask: kwriteconfig6 not found; enable the GlassAsk KWin script in System Settings."
+fi
+if [ -n "$QDBUS" ]; then
+    "$QDBUS" org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+fi
+
+echo "glassask: installed KWin script in $KWIN_DIR"
+echo "glassask: if the shortcut is not active yet, log out and back in — KWin loads new scripts at startup."
+echo "glassask: manual fallback: System Settings → Shortcuts → Add New → Command or Script →"
+echo "glassask:   enter \"$COMMAND\" → assign $KEY."
+exit 0

@@ -4,6 +4,8 @@
 #include "theme.h"
 #include "translator.h"
 
+#include <QDBusAbstractAdaptor>
+#include <QDBusConnection>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocalServer>
@@ -15,6 +17,20 @@
 #include <QUrl>
 
 namespace {
+
+class GlassAskAdaptor : public QDBusAbstractAdaptor {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.glassask")
+
+public:
+    explicit GlassAskAdaptor(Backend *backend) : QDBusAbstractAdaptor(backend), m_backend(backend) {}
+
+public slots:
+    Q_SCRIPTABLE void circle() { m_backend->startCircle(); }
+
+private:
+    Backend *m_backend = nullptr;
+};
 
 class FreezeImageProvider : public QQuickImageProvider {
 public:
@@ -123,6 +139,15 @@ int main(int argc, char *argv[])
         });
     }
 
+    new GlassAskAdaptor(&backend);
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        if (!bus.registerService(QStringLiteral("org.glassask")))
+            fprintf(stderr, "glassask: could not register D-Bus service org.glassask\n");
+        if (!bus.registerObject(QStringLiteral("/glassask"), &backend, QDBusConnection::ExportAdaptors))
+            fprintf(stderr, "glassask: could not register D-Bus object /glassask\n");
+    }
+
     Translator translator;
     app.installTranslator(&translator);
 
@@ -154,3 +179,5 @@ int main(int argc, char *argv[])
 
     return app.exec();
 }
+
+#include "main.moc"
