@@ -348,6 +348,7 @@ void Backend::startCircle()
     m_smartClick = false;
     m_client->cancel();
     m_freeze = QImage();
+    m_overlayScreen = nullptr;
     ++m_freezeToken;
     m_lastOcrResult = OcrResult();
     m_lastDetectResult = ObjectDetectResult();
@@ -376,6 +377,7 @@ void Backend::startCircle()
         target.devicePixelRatio = cursorScreen->devicePixelRatio();
     }
     target.cursorGlobal = QCursor::pos();
+    const QPointer<QScreen> overlayScreen = cursorScreen;
 
     m_capturing = true;
     emit capturingChanged();
@@ -383,10 +385,10 @@ void Backend::startCircle()
     emit strokeChanged();
     emit answerChanged();
 
-    (void)QtConcurrent::run([this, desktop, target] {
+    (void)QtConcurrent::run([this, desktop, target, overlayScreen] {
         const CaptureResult capture = desktop == Desktop::Kde ? captureKde(target)
                                                               : captureMonitorUnderCursor();
-        QMetaObject::invokeMethod(this, [this, capture] {
+        QMetaObject::invokeMethod(this, [this, capture, overlayScreen] {
             if (!m_capturing)
                 return;
             m_capturing = false;
@@ -397,6 +399,7 @@ void Backend::startCircle()
                 return;
             }
             m_freeze = capture.image;
+            m_overlayScreen = overlayScreen;
             ++m_freezeToken;
             m_overlayVisible = true;
             emit capturingChanged();
@@ -410,6 +413,7 @@ void Backend::dismiss()
     m_client->cancel();
     m_streaming = false;
     m_overlayVisible = false;
+    m_overlayScreen = nullptr;
     m_freeze = QImage();
     m_points.clear();
     m_drawing = false;
@@ -1092,7 +1096,7 @@ QString Backend::checkJson() const
     return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
-void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboard)
+void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboard, QScreen *screen)
 {
     auto *quick = qobject_cast<QQuickWindow *>(windowObject);
     if (!quick)
@@ -1108,6 +1112,10 @@ void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboa
                                             : LayerShellQt::Window::KeyboardInteractivityOnDemand);
         layer->setScope(QStringLiteral("glassask"));
         layer->setExclusiveZone(-1);
+        if (screen) {
+            layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);
+            layer->setScreen(screen);
+        }
     }
 }
 

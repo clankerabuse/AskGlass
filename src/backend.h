@@ -6,7 +6,9 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointF>
+#include <QPointer>
 #include <QRectF>
+#include <QScreen>
 #include <QStringList>
 #include <QVariantList>
 #include <QVector>
@@ -20,6 +22,7 @@ class ProviderClient;
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool overlayVisible READ overlayVisible NOTIFY overlayChanged)
+    Q_PROPERTY(QScreen* overlayScreen READ overlayScreen NOTIFY overlayChanged)
     Q_PROPERTY(bool settingsVisible READ settingsVisible WRITE setSettingsVisible NOTIFY settingsChanged)
     Q_PROPERTY(bool helpVisible READ helpVisible WRITE setHelpVisible NOTIFY helpChanged)
     Q_PROPERTY(bool streaming READ streaming NOTIFY answerChanged)
@@ -73,6 +76,7 @@ public:
     explicit Backend(QObject *parent = nullptr);
 
     bool overlayVisible() const { return m_overlayVisible; }
+    QScreen* overlayScreen() const { return m_overlayScreen.data(); }
     bool settingsVisible() const { return m_settingsVisible; }
     bool helpVisible() const { return m_helpVisible; }
     bool streaming() const { return m_streaming; }
@@ -148,7 +152,8 @@ public:
     Q_INVOKABLE void savePreferences();
     Q_INVOKABLE void copyAnswer();
     Q_INVOKABLE QString checkJson() const;
-    Q_INVOKABLE void configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboard = true);
+    Q_INVOKABLE void configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboard = true,
+                                            QScreen *screen = nullptr);
     Q_INVOKABLE void setOverlayInputRegion(QObject *windowObject, bool clipToRect, qreal x = 0, qreal y = 0,
                                            qreal w = 0, qreal h = 0);
     Q_INVOKABLE void requestQuit();
@@ -215,6 +220,7 @@ private:
     QString m_accountLabel;
     QStringList m_models;
     bool m_overlayVisible = false;
+    QPointer<QScreen> m_overlayScreen;
     bool m_settingsVisible = false;
     bool m_helpVisible = false;
     bool m_streaming = false;

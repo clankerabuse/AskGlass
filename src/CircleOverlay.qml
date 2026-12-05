@@ -54,7 +54,7 @@ Window {
         }
         // Keep the full frozen overlay interactive so resize handles, candidate chips,
         // the top mode pill, and click-outside redraw always work reliably on Wayland.
-        backend.configureOverlayWindow(overlay, !backend.settingsVisible)
+        backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
         backend.setOverlayInputRegion(overlay, false)
     }
 
@@ -79,7 +79,7 @@ Window {
         function onOverlayChanged() {
             if (backend.overlayVisible) {
                 backend.setOverlaySize(overlay.width, overlay.height)
-                backend.configureOverlayWindow(overlay, !backend.settingsVisible)
+                backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
                 overlay.show()
                 overlay.raise()
                 Qt.callLater(overlay.grabKeys)
@@ -92,7 +92,7 @@ Window {
         }
         function onSettingsChanged() {
             if (backend.overlayVisible) {
-                backend.configureOverlayWindow(overlay, !backend.settingsVisible)
+                backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
                 if (!backend.settingsVisible)
                     Qt.callLater(overlay.grabKeys)
                 Qt.callLater(overlay.syncInputRegion)
