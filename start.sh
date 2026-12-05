@@ -14,4 +14,12 @@ if [ ! -x "$BIN" ]; then
     "$ROOT/bin/build"
 fi
 
+# xdg-desktop-portal needs a discoverable desktop entry for the app ID.
+# Point XDG_DATA_DIRS at a tiny local entry so running from the source tree
+# works without installing the package first.
+DATA="$ROOT/build/xdg-data"
+mkdir -p "$DATA/applications"
+cp "$ROOT/pkgbuild/glassask.desktop" "$DATA/applications/glassask.desktop"
+export XDG_DATA_DIRS="$DATA:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+
 exec "$BIN" "$@"
