@@ -2,8 +2,7 @@
 # Start the GlassAsk tray daemon, building it first if needed.
 #
 #   ./start.sh          start the tray daemon
-#   ./start.sh circle   open the circle-to-ask overlay
-#   ./start.sh settings open settings
+#   ./start.sh circle   open the selection overlay
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"

@@ -12,7 +12,9 @@ Window {
     visible: false
     title: qsTr("GlassAsk Settings")
     color: "#F2F2F7"
-    flags: Qt.Dialog | Qt.WindowStaysOnTopHint
+    // Layer-shell surfaces are frameless by nature; decorations and
+    // stay-on-top hints never apply (the layer does the stacking).
+    flags: Qt.Dialog | Qt.FramelessWindowHint
 
     Material.theme: Material.Light
     Material.accent: theme.accent
@@ -22,6 +24,11 @@ Window {
         target: backend
         function onSettingsChanged() {
             if (backend.settingsVisible) {
+                // A plain dialog can never render above the fullscreen
+                // layer-shell overlay, so this window is configured as a
+                // LayerOverlay surface itself; mapping after the overlay
+                // stacks it on top, on the same monitor as the glass.
+                backend.configureSettingsWindow(settingsWin, backend.overlayScreen)
                 settingsWin.show()
                 settingsWin.raise()
                 settingsWin.requestActivate()
@@ -40,12 +47,7 @@ Window {
     Shortcut {
         sequence: "Escape"
         context: Qt.WindowShortcut
-        onActivated: {
-            if (backend.overlayVisible)
-                backend.dismiss()
-            else
-                backend.settingsVisible = false
-        }
+        onActivated: backend.settingsVisible = false
     }
 
     Rectangle {
@@ -123,8 +125,7 @@ Window {
             visible: backend.supportsOAuth
             Layout.fillWidth: true
             Button {
-                text: backend.provider === "cursor" ? qsTr("Sign in with Cursor")
-                                                    : qsTr("Sign in with ChatGPT")
+                text: qsTr("Sign in with ChatGPT")
                 enabled: !backend.signingIn
                 onClicked: backend.signInWithProvider()
             }
@@ -135,6 +136,15 @@ Window {
                 color: theme.accent
                 Layout.fillWidth: true
             }
+        }
+
+        Label {
+            visible: backend.provider === "opencode"
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            color: "#6C6C70"
+            font.pixelSize: 12
+            text: qsTr("Uses your existing OpenCode CLI login automatically. A saved key is used as fallback.")
         }
 
         Label {

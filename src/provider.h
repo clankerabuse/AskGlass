@@ -10,15 +10,13 @@ struct ProviderEndpoint {
     QString id;
     QString label;
     QString defaultBaseUrl;
-    // openai_chat | openai_responses | anthropic | gemini | opencode | cursor
+    // openai_chat | openai_responses | anthropic | gemini | opencode
     QString family;
     bool supportsOAuth = false;
 };
 
 QList<ProviderEndpoint> knownProviders();
 ProviderEndpoint providerById(const QString &id);
-
-class BridgeProcess;
 
 class ProviderClient : public QObject {
     Q_OBJECT
@@ -54,16 +52,11 @@ private:
                       const QByteArray &pngImage);
     void streamOpenCode(const QString &apiKey, const QString &model, const QString &prompt,
                         const QByteArray &pngImage);
-    void streamCursor(const QString &apiKey, const QString &model, const QString &prompt,
-                      const QByteArray &pngImage);
     void listOpenCode(const QString &apiKey);
-    void listCursor(const QString &apiKey);
     void handleSse(QNetworkReply *reply, bool anthropicStyle);
 
     QNetworkAccessManager *m_nam = nullptr;
     QNetworkReply *m_reply = nullptr;
-    BridgeProcess *m_bridge = nullptr;
     QByteArray m_sseBuffer;
-    QString m_tempPng;
     QString m_sessionId;
 };

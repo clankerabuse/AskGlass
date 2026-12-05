@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=GlassAsk
-Comment=Circle a screen region and ask your own model about it
+Comment=Select a screen region to extract its text or search it on Google Lens
 Exec=glassask
 Icon=glassask
 Terminal=false

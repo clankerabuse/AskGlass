@@ -1,17 +1,22 @@
 #pragma once
 
+#include <QByteArray>
 #include <QImage>
-#include <QPainterPath>
 #include <QPointF>
+#include <QRect>
 #include <QRectF>
 #include <QVector>
 
-// Freehand lasso helpers for cropping the circled region from a frozen frame.
+// Rectangle crop helpers for the box-selection overlay.
 namespace Lasso {
 
-QPainterPath pathFromPoints(const QVector<QPointF> &points);
+// Bounding box of a point set, kept for the object-detection snap helpers.
 QRectF bounds(const QVector<QPointF> &points);
-QImage cropMasked(const QImage &source, const QVector<QPointF> &points);
+
+// Crop exactly `rect` (clamped to the image). An invalid or tiny rectangle
+// returns the full image so callers keep a safe fallback.
+QImage cropRect(const QImage &source, const QRect &rect);
+
 QByteArray toPng(const QImage &image);
 
 } // namespace Lasso

@@ -1,28 +1,22 @@
 #include "provider.h"
 
-#include "bridge.h"
-
 #include <QCoreApplication>
-#include <QDir>
-#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QTemporaryFile>
 #include <QUrl>
 #include <QUuid>
 
 QList<ProviderEndpoint> knownProviders()
 {
     return {
-        {"cursor", "Cursor (subscription)", "", "cursor", true},
+        {"opencode", "OpenCode", "https://opencode.ai/inference", "opencode", false},
         {"openai", "OpenAI / ChatGPT", "https://api.openai.com/v1", "openai_chat", true},
         {"anthropic", "Anthropic", "https://api.anthropic.com", "anthropic", false},
         {"gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini", false},
         {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai_chat", false},
-        {"opencode", "OpenCode", "https://opencode.ai/inference", "opencode", false},
         {"custom", "Custom (OpenAI-compatible)", "http://127.0.0.1:11434/v1", "openai_chat", false},
     };
 }
@@ -41,48 +35,20 @@ ProviderClient::ProviderClient(QNetworkAccessManager *nam, QObject *parent)
     // OpenCode's Go gateway rejects requests without a stable session id
     // (HTTP 400 MissingSessionID), so keep one per app run.
     m_sessionId = QStringLiteral("ses_") + QUuid::createUuid().toString(QUuid::Id128).left(24);
-    m_bridge = new BridgeProcess(this);
-    connect(m_bridge, &BridgeProcess::ndjson, this, [this](const QJsonObject &object) {
-        const QString type = object.value(QStringLiteral("type")).toString();
-        if (type == QLatin1String("chunk")) {
-            const QString text = object.value(QStringLiteral("text")).toString();
-            if (!text.isEmpty())
-                emit chunk(text);
-        } else if (type == QLatin1String("models")) {
-            QStringList models;
-            for (const QJsonValue &value : object.value(QStringLiteral("models")).toArray())
-                models.append(value.toString());
-            models.sort(Qt::CaseInsensitive);
-            emit modelsReady(models);
-        } else if (type == QLatin1String("done")) {
-            emit finished();
-        }
-    });
-    connect(m_bridge, &BridgeProcess::failed, this, &ProviderClient::failed);
-    connect(m_bridge, &BridgeProcess::finished, this, [this](int code) {
-        if (!m_tempPng.isEmpty()) {
-            QFile::remove(m_tempPng);
-            m_tempPng.clear();
-        }
-        if (code != 0)
-            return;
-        // ask path emits done; models path may finish without done
-    });
 }
 
 void ProviderClient::cancel()
 {
-    if (m_reply) {
-        m_reply->abort();
-        m_reply->deleteLater();
-        m_reply = nullptr;
-    }
-    if (m_bridge)
-        m_bridge->cancel();
-    if (!m_tempPng.isEmpty()) {
-        QFile::remove(m_tempPng);
-        m_tempPng.clear();
-    }
+    if (!m_reply)
+        return;
+    // Clear m_reply before abort(): abort() emits finished() synchronously,
+    // and that handler also nulls m_reply and schedules the reply's deletion.
+    // Reading m_reply afterwards used to dereference a null pointer —
+    // dismissing or stopping mid-stream segfaulted the daemon.
+    QNetworkReply *reply = m_reply;
+    m_reply = nullptr;
+    reply->abort();
+    reply->deleteLater();
     m_sseBuffer.clear();
 }
 
@@ -112,10 +78,6 @@ void ProviderClient::listModels(const QString &providerId, const QString &apiKey
     }
     if (endpoint.family == "opencode") {
         listOpenCode(apiKey);
-        return;
-    }
-    if (endpoint.family == "cursor") {
-        listCursor(apiKey);
         return;
     }
     if (endpoint.family == "anthropic") {
@@ -168,26 +130,6 @@ void ProviderClient::listOpenAiCompatible(const QUrl &url, const QString &apiKey
         models.sort(Qt::CaseInsensitive);
         emit modelsReady(models);
     });
-}
-
-void ProviderClient::listCursor(const QString &apiKey)
-{
-    m_bridge->start(QStringLiteral("cursor-bridge.mjs"), {QStringLiteral("models"), apiKey});
-}
-
-void ProviderClient::streamCursor(const QString &apiKey, const QString &model, const QString &prompt,
-                                  const QByteArray &pngImage)
-{
-    QTemporaryFile file(QDir::tempPath() + "/glassask-ask-XXXXXX.png");
-    file.setAutoRemove(false);
-    if (!file.open() || file.write(pngImage) != pngImage.size()) {
-        fail(tr("Could not write a temporary screenshot for Cursor."));
-        return;
-    }
-    m_tempPng = file.fileName();
-    file.close();
-    m_bridge->start(QStringLiteral("cursor-bridge.mjs"),
-                    {QStringLiteral("ask"), apiKey, model, prompt, m_tempPng});
 }
 
 void ProviderClient::streamOpenAiResponses(const QString &apiKey, const QString &model, const QString &prompt,
@@ -297,7 +239,7 @@ void ProviderClient::streamAsk(const QString &providerId, const QString &apiKey,
         fail(tr("Sign in or add an API key in Settings first."));
         return;
     }
-    if (model.trimmed().isEmpty() && providerById(providerId).family != "cursor") {
+    if (model.trimmed().isEmpty()) {
         fail(tr("Choose a model in Settings."));
         return;
     }
@@ -311,10 +253,6 @@ void ProviderClient::streamAsk(const QString &providerId, const QString &apiKey,
     }
 
     const ProviderEndpoint endpoint = providerById(providerId);
-    if (endpoint.family == "cursor") {
-        streamCursor(apiKey, model.isEmpty() ? QStringLiteral("composer-2.5") : model, prompt, pngImage);
-        return;
-    }
     if (useResponsesApi || endpoint.family == "openai_responses") {
         streamOpenAiResponses(apiKey, model, prompt, pngImage);
         return;

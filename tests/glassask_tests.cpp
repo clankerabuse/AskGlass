@@ -10,11 +10,12 @@
 #include <QWindow>
 #include <QtTest>
 
+#include "backend.h"
 #include "detect.h"
+#include "imagesearch.h"
 #include "lasso.h"
 #include "ocr.h"
-#include "provider.h"
-#include "settingsstore.h"
+#include "session.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -206,27 +207,73 @@ private slots:
         QVERIFY(translator.translate("Main", "Save").isNull());
     }
 
-    void lassoCropsToBoundingBox()
+    void boxCropUsesExactRectangle()
     {
         QImage source(100, 100, QImage::Format_RGB32);
         source.fill(Qt::red);
-        QVector<QPointF> points{{20, 20}, {60, 20}, {60, 60}, {20, 60}};
-        const QImage cropped = Lasso::cropMasked(source, points);
+        const QImage cropped = Lasso::cropRect(source, QRect(20, 20, 40, 40));
         QVERIFY(!cropped.isNull());
-        QVERIFY(cropped.width() <= 45);
-        QVERIFY(cropped.height() <= 45);
+        QCOMPARE(cropped.width(), 40);
+        QCOMPARE(cropped.height(), 40);
         const QByteArray png = Lasso::toPng(cropped);
         QVERIFY(!png.isEmpty());
         QVERIFY(png.startsWith("\x89PNG"));
     }
 
-    void lassoWithoutPointsReturnsFullImage()
+    void boxCropWithoutRectReturnsFullImage()
     {
         QImage source(40, 30, QImage::Format_RGB32);
         source.fill(Qt::blue);
-        const QImage cropped = Lasso::cropMasked(source, {});
+        const QImage cropped = Lasso::cropRect(source, {});
         QCOMPARE(cropped.width(), 40);
         QCOMPARE(cropped.height(), 30);
+    }
+
+    void boxCropClampsToImage()
+    {
+        QImage source(60, 50, QImage::Format_RGB32);
+        source.fill(Qt::green);
+        const QImage cropped = Lasso::cropRect(source, QRect(-10, -10, 40, 40));
+        QCOMPARE(cropped.width(), 30);
+        QCOMPARE(cropped.height(), 30);
+    }
+
+    void lensPageSubmitsPngToLens()
+    {
+        const QByteArray png("\x89PNG\r\n\x1a\nfake", 12);
+        const QByteArray page = ImageSearch::pageHtml(png);
+        QVERIFY(page.contains("https://lens.google.com/v3/upload"));
+        QVERIFY(page.contains("name=\"encoded_image\""));
+        QVERIFY(page.contains("multipart/form-data"));
+        QVERIFY(page.contains(png.toBase64()));
+    }
+
+    void lensPreparedImageDownscalesLargeScreenshots()
+    {
+        QImage image(4000, 2000, QImage::Format_RGB32);
+        image.fill(Qt::blue);
+        const QImage prepared = ImageSearch::preparedImage(image, 1000);
+        QCOMPARE(prepared.width(), 1000);
+        QCOMPARE(prepared.height(), 500);
+    }
+
+    void lensPreparedImageKeepsSmallSelections()
+    {
+        QImage image(320, 240, QImage::Format_RGB32);
+        image.fill(Qt::green);
+        QCOMPARE(ImageSearch::preparedImage(image, 1000).size(), image.size());
+    }
+
+    void selectionRectNormalizesReverseDrag()
+    {
+        const QRectF rect = selectionRectFromDrag(QPointF(80, 70), QPointF(20, 10), QSizeF(100, 100));
+        QCOMPARE(rect, QRectF(QPointF(20, 10), QPointF(80, 70)));
+    }
+
+    void selectionRectClampsToOverlay()
+    {
+        const QRectF rect = selectionRectFromDrag(QPointF(-10, 120), QPointF(50, 30), QSizeF(100, 100));
+        QCOMPARE(rect, QRectF(QPointF(0, 30), QPointF(50, 100)));
     }
 
     void lassoMustNotSnapToWholeWindow()
@@ -332,41 +379,6 @@ private slots:
         QVERIFY(!result.ok());
         QVERIFY2(!result.error.isEmpty(),
                  "unusable window fallback must keep the original error");
-    }
-
-    void knownProvidersIncludeOpenCode()
-    {
-        const auto providers = knownProviders();
-        QStringList ids;
-        for (const auto &provider : providers)
-            ids.append(provider.id);
-        QVERIFY(ids.contains("cursor"));
-        QVERIFY(ids.contains("openai"));
-        QVERIFY(ids.contains("anthropic"));
-        QVERIFY(ids.contains("gemini"));
-        QVERIFY(ids.contains("openrouter"));
-        QVERIFY(ids.contains("opencode"));
-        QVERIFY(ids.contains("custom"));
-        QCOMPARE(providerById("opencode").family, QString("opencode"));
-        QCOMPARE(providerById("cursor").family, QString("cursor"));
-        QVERIFY(providerById("cursor").supportsOAuth);
-    }
-
-    void settingsRoundTrip()
-    {
-        QTemporaryDir dir;
-        qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
-        QCoreApplication::setApplicationName("glassask");
-        QCoreApplication::setOrganizationName("glassask");
-        AppSettings settings;
-        settings.provider = "openrouter";
-        settings.model = "test-model";
-        settings.customBaseUrl = "http://localhost:9/v1";
-        QVERIFY(saveSettings(settings));
-        const AppSettings loaded = loadSettings();
-        QCOMPARE(loaded.provider, QString("openrouter"));
-        QCOMPARE(loaded.model, QString("test-model"));
-        QCOMPARE(loaded.customBaseUrl, QString("http://localhost:9/v1"));
     }
 
     // Why the daemon quits with QCoreApplication::exit() rather than quit():
@@ -605,6 +617,26 @@ private slots:
         QCOMPARE(text, QString("GlassAsk World"));
         const QVector<QRect> boxes = matchedWordBoxes(r, stroke, 14.0);
         QCOMPARE(boxes.size(), 2);
+    }
+
+    void ocrBoxHighlighterSelection()
+    {
+        const QString line1 = "Hello GlassAsk World";
+        const QString line2 = "Second line here";
+        QImage image = renderTextPage({line1, line2}, Qt::white, Qt::black);
+        const OcrResult r = recognizeTextRegions(image);
+        QVERIFY(r.ok());
+
+        QRect selection;
+        for (const OcrWord &word : r.words) {
+            if (word.text == "GlassAsk" || word.text == "World")
+                selection = selection.isNull() ? word.box : selection.united(word.box);
+        }
+        QVERIFY(!selection.isNull());
+
+        const QString text = extractHighlightedTextInRect(r, selection);
+        QCOMPARE(text, QString("GlassAsk World"));
+        QCOMPARE(matchedWordBoxesInRect(r, selection).size(), 2);
     }
 
     void ocrMultiLineSpan()

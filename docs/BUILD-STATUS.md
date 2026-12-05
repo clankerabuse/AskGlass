@@ -1,9 +1,13 @@
 # Build status
 
-Native Omarchy rewrite (`glassask` Qt Quick). Electron / Windows packaging removed.
+Native Omarchy / KDE rewrite (`glassask` Qt Quick). Electron / Windows packaging
+removed.
 
 Verified locally:
 
 - `./bin/build`
-- `./bin/test` (offscreen)
+- `./bin/test` (offscreen, 44 tests)
 - `./build/glassask check --json`
+
+The AI provider code is parked and not built; see
+[AI-PARKED.md](AI-PARKED.md).

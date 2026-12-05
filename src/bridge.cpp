@@ -36,14 +36,14 @@ QString BridgeProcess::helpersDir() const
     // Dev tree: <repo>/build/glassask → <repo>/helpers
     const QDir appDir(QCoreApplication::applicationDirPath());
     const QString sibling = appDir.absoluteFilePath(QStringLiteral("../helpers"));
-    if (QFileInfo::exists(sibling + "/cursor-bridge.mjs"))
+    if (QFileInfo::exists(sibling + "/openai-oauth.mjs"))
         return QFileInfo(sibling).absoluteFilePath();
     // Installed beside binary or under /usr/share/glassask/helpers
     const QString share = QStringLiteral("/usr/share/glassask/helpers");
-    if (QFileInfo::exists(share + "/cursor-bridge.mjs"))
+    if (QFileInfo::exists(share + "/openai-oauth.mjs"))
         return share;
     const QString local = QDir::homePath() + "/.local/share/glassask/helpers";
-    if (QFileInfo::exists(local + "/cursor-bridge.mjs"))
+    if (QFileInfo::exists(local + "/openai-oauth.mjs"))
         return local;
     return sibling;
 }

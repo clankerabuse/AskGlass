@@ -4,7 +4,7 @@
 #include <QProcess>
 #include <QString>
 
-// Runs the Node helper scripts (Cursor SDK / ChatGPT OAuth) and streams NDJSON.
+// Runs the Node helper scripts (ChatGPT OAuth) and streams NDJSON.
 class BridgeProcess : public QObject {
     Q_OBJECT
 

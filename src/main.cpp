@@ -1,4 +1,4 @@
-// glassask — circle a screen region on Omarchy and ask your own model about it.
+// glassask — select a screen region to extract its text or search it on Google Lens.
 
 #include "backend.h"
 #include "theme.h"
@@ -14,7 +14,9 @@
 #include <QQmlContext>
 #include <QQuickImageProvider>
 #include <QQuickStyle>
+#include <QTimer>
 #include <QUrl>
+#include <QWindow>
 
 namespace {
 
@@ -73,7 +75,7 @@ int main(int argc, char *argv[])
     QString command = QStringLiteral("daemon");
     for (int i = 1; i < argc; ++i) {
         const QString arg = QString::fromLocal8Bit(argv[i]);
-        if (arg == "circle" || arg == "settings" || arg == "check" || arg == "daemon") {
+        if (arg == "circle" || arg == "check" || arg == "daemon") {
             command = arg;
             break;
         }
@@ -85,11 +87,10 @@ int main(int argc, char *argv[])
 
     if (command == "help") {
         fprintf(stdout,
-                "glassask — circle-to-ask for Omarchy\n\n"
+                "glassask — select a region to extract text or search it on Google Lens\n\n"
                 "Usage:\n"
                 "  glassask              Start the tray daemon\n"
-                "  glassask circle       Freeze the screen and circle a region\n"
-                "  glassask settings     Open settings\n"
+                "  glassask circle       Freeze the screen and select a region\n"
                 "  glassask check --json Print dependency status as JSON\n");
         return 0;
     }
@@ -110,7 +111,7 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    if (command == "circle" || command == "settings") {
+    if (command == "circle") {
         if (sendToRunning(command))
             return 0;
         // No daemon yet — fall through and become it, then run the command.
@@ -130,8 +131,6 @@ int main(int argc, char *argv[])
                     const QString line = QString::fromUtf8(socket->readAll()).trimmed();
                     if (line == "circle")
                         backend.startCircle();
-                    else if (line == "settings")
-                        backend.setSettingsVisible(true);
                     socket->disconnectFromServer();
                     socket->deleteLater();
                 });
@@ -159,23 +158,25 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
+    // Qt 6 does not print QML creation failures on its own; without this the
+    // daemon used to exit(1) silently when a QML file failed to compile.
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
+                     [](const QUrl &url) {
+                         fprintf(stderr, "glassask: failed to create %s\n", qPrintable(url.toString()));
+                     }, Qt::DirectConnection);
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
 
     // Quit must not depend on our windows accepting a close event:
     // QGuiApplication::quit() first asks every top-level window to close and is
-    // cancelled if one refuses. The settings window intentionally refuses
-    // (SettingsWindow.qml hides itself in onClosing), so quit() silently became a
-    // no-op once that window had been shown — the tray's Quit then left the daemon
-    // running. exit() ends the event loop without window close handling, which is
-    // what a tray Quit wants; requestQuit() has already dismissed the windows.
+    // cancelled if one refuses, which can leave a tray daemon running. exit()
+    // ends the event loop without window close handling, which is what a tray
+    // Quit wants; requestQuit() has already dismissed the windows.
     QObject::connect(&backend, &Backend::quitRequested, &app, [] { QCoreApplication::exit(0); });
 
     if (command == "circle")
         backend.startCircle();
-    else if (command == "settings")
-        backend.setSettingsVisible(true);
 
     return app.exec();
 }

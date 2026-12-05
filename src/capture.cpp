@@ -240,7 +240,7 @@ WindowPick windowUnderCursor(const QString &hyprctlPath)
     }
 
     if (!best.isValid()) {
-        result.error = QObject::tr("No window under the cursor — try circling instead.");
+        result.error = QObject::tr("No window under the cursor — try dragging a box instead.");
         return result;
     }
 

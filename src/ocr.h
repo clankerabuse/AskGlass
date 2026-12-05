@@ -44,3 +44,9 @@ QString extractHighlightedText(const OcrResult &ocr, const QVector<QPointF> &str
 // Bounding boxes of the words matched by the stroke, in original image coordinates.
 QVector<QRect> matchedWordBoxes(const OcrResult &ocr, const QVector<QPointF> &strokeImagePoints,
                                 qreal brushRadiusPx = 14.0);
+
+// Extract text from words touched by an axis-aligned box selection.
+QString extractHighlightedTextInRect(const OcrResult &ocr, const QRect &imageRect);
+
+// Bounding boxes of the words touched by an axis-aligned box selection.
+QVector<QRect> matchedWordBoxesInRect(const OcrResult &ocr, const QRect &imageRect);

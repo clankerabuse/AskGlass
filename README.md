@@ -1,19 +1,26 @@
 # GlassAsk
 
-Circle-to-ask for [Omarchy](https://omarchy.org): hit a hotkey, freeze the screen, circle what matters, type one line, and get an answer from **your** API keys.
+Text extractor and image searcher for [Omarchy](https://omarchy.org) and KDE
+Plasma: hit a hotkey, freeze the screen, select what matters, then copy the text
+or send the selection to Google Lens in your default browser.
 
-Inspired by Pixel’s circle-to-search flow — not Sign in with ChatGPT.
+Inspired by Pixel’s circle-to-search flow, with a classic screenshot box
+selection.
 
 ## Features
 
 - `Super + Shift + Print` opens a fullscreen frozen overlay
-- Freehand lasso, or click to snap to a detected object / image / text block
-  (window snap is Hyprland-only; KDE snaps to images and objects)
-- Highlighter mode: drag across text, get the text (Tesseract OCR, dark mode aware)
-- Single-line ask bar; streamed vision answers with text + image context
-- Providers: **Cursor (subscription sign-in)**, OpenAI/ChatGPT OAuth or API key, Anthropic, Gemini, OpenRouter, OpenCode, custom
-- Keys / OAuth tokens in Secret Service; follows the Omarchy theme or KDE color scheme
+- Drag an axis-aligned box to crop exactly that region, or click to snap to a
+  detected object / image / text block (window snap is Hyprland-only; KDE snaps
+  to images and objects)
+- Highlighter mode: drag a box across text, get the text (Tesseract OCR, dark
+  mode aware)
+- **Search Image** opens a local launcher page in your browser, which uploads
+  the selection to Google Lens and shows the reverse-image-search results
+- **Extract Text** runs OCR on any selection; **Copy Text** and **Copy Image**
+  keep everything local
 - Tray daemon + CLI
+- Follows the Omarchy theme or KDE color scheme
 
 ## Requirements
 
@@ -21,9 +28,8 @@ GlassAsk runs on **Omarchy / Hyprland** and **KDE Plasma 6 (Wayland)**.
 
 - Hyprland: `grim`
 - KDE Plasma 6: `spectacle`, `xdg-desktop-portal-kde`, and `layer-shell-qt`
-  (KWin supports layer shell). KWallet provides the Secret Service; the first
-  time you save a key Plasma prompts you to create a wallet — that's expected.
-- Both: Qt 6, `layer-shell-qt`, `libsecret`, OpenCV
+  (KWin supports layer shell)
+- Both: Qt 6, `layer-shell-qt`, OpenCV
   (`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and Tesseract +
   Leptonica (with `tessdata` installed) for OCR.
 
@@ -36,7 +42,6 @@ X11 and Plasma 5 are not supported.
 ./bin/test
 ./build/glassask          # tray daemon
 ./build/glassask circle   # overlay
-./build/glassask settings
 ./build/glassask check --json
 ```
 
@@ -45,7 +50,6 @@ Or use the convenience launcher, which builds first if needed:
 ```sh
 ./start.sh                # tray daemon
 ./start.sh circle         # overlay
-./start.sh settings       # settings
 ```
 
 Install into the launcher:
@@ -53,6 +57,19 @@ Install into the launcher:
 ```sh
 ./bin/install
 ```
+
+### If changes don't show up
+
+GlassAsk is single-instance. An older copy already running — for example the
+installed `/usr/bin/glassask` started from the app menu — will keep receiving
+the hotkey and overlay commands even if you rebuilt `build/glassask`. Quit it
+from the tray menu first, then start the fresh build:
+
+```sh
+./start.sh
+```
+
+Or reinstall with `./bin/install` and relaunch from the app menu.
 
 ## Hotkey
 
@@ -83,12 +100,20 @@ already taken, Plasma shows the shortcut as unbound there.
 ## Use it
 
 1. Start GlassAsk once (app launcher or `glassask`) so the tray daemon is running.
-2. Open **Settings**, pick a provider, paste an API key, choose a vision-capable model.
-3. Press your bind (or tray → Circle to ask).
-4. Drag a circle around the subject. Type a question. Enter.
-5. Escape dismisses. Copy from the answer panel when done.
+2. Press your bind (or tray → Box to search).
+3. Drag a box around the subject, or click an object to snap to it.
+4. Choose an action in the panel:
+   - **Search Image** — uploads the selection to Google Lens and opens the
+     results in your browser. Enter does the same.
+   - **Extract Text** — reads the selection with Tesseract (or press `E`).
+   - **Copy Text** / **Copy Image** — keep the result on your clipboard.
+5. Escape dismisses.
 
-No lasso means the whole monitor is sent.
+A press without a drag is a click-to-snap; a drag crops exactly the rectangle you
+draw. Clicking empty desktop reports that nothing was detected.
+
+For text-heavy screens, press `H` (or Tab) to switch to Highlight mode, drag
+across the text, and copy the extracted snippet.
 
 ## Platform notes
 
@@ -104,15 +129,37 @@ No lasso means the whole monitor is sent.
 
 | Key | Action |
 | --- | --- |
-| Draw | Circle a region |
-| Enter | Ask |
+| Drag | Draw a box to crop |
+| Click | Snap to the object / image / text block under the pointer |
+| Enter | Search the selection on Google Lens |
+| E | Extract text from the selection |
+| H / Tab | Toggle the text highlighter |
+| Ctrl+C | Copy extracted text, otherwise the selection image |
 | Esc | Dismiss |
 | ? | Help overlay |
 
+## Privacy
+
+Screenshots stay in memory while the overlay is open. Nothing leaves the machine
+until you choose **Search Image**, which uploads that one selection to Google
+Lens so you can use reverse image search. OCR and clipboard actions are local.
+See [docs/PRIVACY.md](docs/PRIVACY.md).
+
+## AI code is parked
+
+The previous LLM/provider integration is kept in the tree for later, but it is
+not built or exposed. See [docs/AI-PARKED.md](docs/AI-PARKED.md) for the file
+list and how to bring it back.
+
 ## Architecture
 
-`src/backend.cpp` owns the overlay session. `src/capture.cpp` uses `grim` + `hyprctl` on Hyprland and Spectacle on KDE. `src/lasso.cpp` crops the path. `src/provider.cpp` talks to each API. QML is the overlay and settings only.
+`src/backend.cpp` owns the overlay session. `src/capture.cpp` uses `grim` +
+`hyprctl` on Hyprland and Spectacle on KDE. `src/lasso.cpp` crops the selected
+rectangle. `src/detect.cpp` snaps clicks to objects, and `src/ocr.cpp` extracts
+text. `src/imagesearch.cpp` performs the Google Lens upload. QML is the overlay
+only.
 
 ## License
 
-MIT. Provider trademarks belong to their owners. Theme/translator scaffolding follows Omacut/Monologue (MIT).
+MIT. Provider trademarks belong to their owners. Theme/translator scaffolding
+follows Omacut/Monologue (MIT).

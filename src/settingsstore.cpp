@@ -23,9 +23,15 @@ AppSettings loadSettings()
         return settings;
     const QJsonObject object = QJsonDocument::fromJson(file.readAll()).object();
     const QString provider = object.value("provider").toString(settings.provider);
-    if (settings.knownProviders().contains(provider))
+    const bool providerIsKnown = settings.knownProviders().contains(provider);
+    if (providerIsKnown)
         settings.provider = provider;
-    settings.model = object.value("model").toString();
+    // Ignore a model saved for a provider that no longer exists (e.g. Cursor)
+    // so the new default provider gets its default model.
+    if (providerIsKnown)
+        settings.model = object.value("model").toString(settings.model);
+    if (settings.model.trimmed().isEmpty() && settings.provider == "opencode")
+        settings.model = QStringLiteral("deepseek-v4.1-flash");
     settings.customBaseUrl = object.value("customBaseUrl").toString();
     const QString authMode = object.value("authMode").toString(settings.authMode);
     if (authMode == "apikey" || authMode == "oauth")

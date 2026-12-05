@@ -1,7 +1,7 @@
-QT += core gui widgets qml quick quickcontrols2 dbus network concurrent
+QT += core gui widgets qml quick quickcontrols2 dbus concurrent
 
 CONFIG += c++17 release link_pkgconfig
-PKGCONFIG += libsecret-1 tesseract lept
+PKGCONFIG += tesseract lept
 TARGET = glassask
 TEMPLATE = app
 
@@ -15,30 +15,24 @@ INCLUDEPATH += /usr/include /usr/include/opencv5
 
 HEADERS += \
     src/backend.h \
-    src/bridge.h \
     src/capture.h \
     src/detect.h \
+    src/imagesearch.h \
     src/lasso.h \
     src/ocr.h \
-    src/provider.h \
-    src/secrets.h \
     src/session.h \
-    src/settingsstore.h \
     src/theme.h \
     src/translator.h
 
 SOURCES += \
     src/main.cpp \
     src/backend.cpp \
-    src/bridge.cpp \
     src/capture.cpp \
     src/detect.cpp \
+    src/imagesearch.cpp \
     src/lasso.cpp \
     src/ocr.cpp \
-    src/provider.cpp \
-    src/secrets.cpp \
     src/session.cpp \
-    src/settingsstore.cpp \
     src/theme.cpp \
     src/translator.cpp
 

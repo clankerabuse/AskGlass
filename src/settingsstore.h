@@ -4,16 +4,16 @@
 #include <QStringList>
 
 struct AppSettings {
-    QString provider = "cursor";
-    QString model;
+    QString provider = "opencode";
+    QString model = "deepseek-v4.1-flash";
     QString customBaseUrl;
-    // apikey | oauth  (oauth = Sign in with Cursor / Sign in with ChatGPT)
-    QString authMode = "oauth";
+    // apikey | oauth  (oauth = Sign in with ChatGPT)
+    QString authMode = "apikey";
     QStringList knownProviders() const
     {
-        return {"cursor", "openai", "anthropic", "gemini", "openrouter", "opencode", "custom"};
+        return {"opencode", "openai", "anthropic", "gemini", "openrouter", "custom"};
     }
-    bool supportsOAuth() const { return provider == "cursor" || provider == "openai"; }
+    bool supportsOAuth() const { return provider == "openai"; }
 };
 
 AppSettings loadSettings();

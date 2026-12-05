@@ -31,7 +31,7 @@ if [ -f "$LUA_CONF" ]; then
         exit 1
     fi
     {
-        printf '\n-- GlassAsk: circle-to-ask. Added by bin/install-bind.\n'
+        printf '\n-- GlassAsk: select-to-search. Added by bin/install-bind.\n'
         printf 'o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
     } >>"$LUA_CONF"
     echo "glassask: bound $KEY to \"$COMMAND\" in $LUA_CONF"
@@ -50,7 +50,7 @@ if [ -f "$CONF" ]; then
         exit 1
     fi
     {
-        printf '\n# GlassAsk: circle-to-ask. Added by bin/install-bind.\n'
+        printf '\n# GlassAsk: select-to-search. Added by bin/install-bind.\n'
         printf 'bind = %s, exec, %s\n' "$CONF_KEY" "$COMMAND"
     } >>"$CONF"
     echo "glassask: bound $KEY to \"$COMMAND\" in $CONF"
@@ -106,7 +106,7 @@ else
     "KPlugin": {
         "Id": "glassask",
         "Name": "GlassAsk",
-        "Description": "Circle to ask with GlassAsk",
+        "Description": "Select a region to extract text or search an image with GlassAsk",
         "Version": "0.1.0",
         "License": "MIT"
     },
@@ -114,14 +114,14 @@ else
 }
 EOF
     cat >"$KWIN_MAIN" <<'EOF'
-// GlassAsk: circle-to-ask. Added by bin/install-bind.
+// GlassAsk: select-to-search. Added by bin/install-bind.
 function glassaskCircle() {
     callDBus("org.glassask", "/glassask", "org.glassask", "circle");
 }
 if (typeof registerShortcut === "function") {
-    registerShortcut("GlassaskCircle", "GlassAsk — Circle to ask", "Meta+Shift+Print", glassaskCircle);
+    registerShortcut("GlassaskCircle", "GlassAsk — Select to search", "Meta+Shift+Print", glassaskCircle);
 } else if (typeof KWin !== "undefined" && KWin.registerShortcut) {
-    KWin.registerShortcut("GlassaskCircle", "GlassAsk — Circle to ask", "Meta+Shift+Print", glassaskCircle);
+    KWin.registerShortcut("GlassaskCircle", "GlassAsk — Select to search", "Meta+Shift+Print", glassaskCircle);
 }
 EOF
     echo "glassask: installed KWin script in $KWIN_DIR"

@@ -9,15 +9,11 @@ Item {
     Platform.SystemTrayIcon {
         visible: true
         icon.name: "glassask"
-        tooltip: qsTr("GlassAsk")
+        tooltip: qsTr("GlassAsk — extract text & search images")
         menu: Platform.Menu {
             Platform.MenuItem {
-                text: qsTr("Circle to ask")
+                text: qsTr("Box to search")
                 onTriggered: backend.startCircle()
-            }
-            Platform.MenuItem {
-                text: qsTr("Settings")
-                onTriggered: backend.settingsVisible = true
             }
             Platform.MenuSeparator {}
             Platform.MenuItem {
@@ -32,7 +28,6 @@ Item {
     }
 
     CircleOverlay {}
-    SettingsWindow {}
 
     Shortcut {
         sequences: [StandardKey.Quit]

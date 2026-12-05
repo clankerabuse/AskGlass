@@ -339,3 +339,36 @@ QVector<QRect> matchedWordBoxes(const OcrResult &ocr, const QVector<QPointF> &st
         boxes.append(ocr.words.at(i).box);
     return boxes;
 }
+
+namespace {
+
+QVector<int> matchedWordIndicesInRect(const OcrResult &ocr, const QRect &imageRect)
+{
+    QVector<int> indices;
+    if (ocr.words.isEmpty() || !imageRect.isValid())
+        return indices;
+    const QRect rect = imageRect.normalized();
+    for (int i = 0; i < ocr.words.size(); ++i) {
+        const QRect &box = ocr.words.at(i).box;
+        if (box.intersects(rect) || rect.contains(box.center()))
+            indices.append(i);
+    }
+    return indices;
+}
+
+} // namespace
+
+QString extractHighlightedTextInRect(const OcrResult &ocr, const QRect &imageRect)
+{
+    return buildHighlightedText(ocr, matchedWordIndicesInRect(ocr, imageRect));
+}
+
+QVector<QRect> matchedWordBoxesInRect(const OcrResult &ocr, const QRect &imageRect)
+{
+    QVector<QRect> boxes;
+    const QVector<int> matched = matchedWordIndicesInRect(ocr, imageRect);
+    boxes.reserve(matched.size());
+    for (int i : matched)
+        boxes.append(ocr.words.at(i).box);
+    return boxes;
+}

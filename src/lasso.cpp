@@ -1,40 +1,38 @@
 #include "lasso.h"
 
 #include <QBuffer>
-#include <QPainter>
-#include <QRect>
-#include <QtMath>
+
+#include <algorithm>
+#include <limits>
 
 namespace Lasso {
-
-QPainterPath pathFromPoints(const QVector<QPointF> &points)
-{
-    QPainterPath path;
-    if (points.size() < 2)
-        return path;
-    path.moveTo(points.first());
-    for (int i = 1; i < points.size(); ++i)
-        path.lineTo(points.at(i));
-    path.closeSubpath();
-    return path;
-}
 
 QRectF bounds(const QVector<QPointF> &points)
 {
     if (points.isEmpty())
         return {};
-    return pathFromPoints(points).boundingRect();
+
+    qreal minX = std::numeric_limits<qreal>::max();
+    qreal minY = std::numeric_limits<qreal>::max();
+    qreal maxX = std::numeric_limits<qreal>::lowest();
+    qreal maxY = std::numeric_limits<qreal>::lowest();
+    for (const QPointF &point : points) {
+        minX = std::min(minX, point.x());
+        minY = std::min(minY, point.y());
+        maxX = std::max(maxX, point.x());
+        maxY = std::max(maxY, point.y());
+    }
+    return QRectF(QPointF(minX, minY), QPointF(maxX, maxY)).normalized();
 }
 
-QImage cropMasked(const QImage &source, const QVector<QPointF> &points)
+QImage cropRect(const QImage &source, const QRect &rect)
 {
     if (source.isNull())
         return {};
-    if (points.isEmpty())
+    if (!rect.isValid() || rect.width() < 2 || rect.height() < 2)
         return source.convertToFormat(QImage::Format_RGBA8888);
 
-    // Always crop an axis-aligned rectangle — no irregular / transparent masks.
-    QRect bounds = pathFromPoints(points).boundingRect().toAlignedRect().intersected(source.rect());
+    const QRect bounds = rect.normalized().intersected(source.rect());
     if (bounds.width() < 2 || bounds.height() < 2)
         return source.convertToFormat(QImage::Format_RGBA8888);
 

@@ -20,8 +20,7 @@ Window {
     property real panelLocalW: 372
     property real panelLocalH: 184
     property bool panelInteracting: false
-    readonly property real compactPanelH: backend.hasHighlightedText ? 270 : 184
-    readonly property real chatPanelH: 360
+    readonly property real compactPanelH: backend.hasHighlightedText ? 278 : 196
     readonly property bool selectingMode: backend.overlayVisible && !backend.hasPreview
     readonly property bool highlightMode: backend.selectionMode === 1
     readonly property bool hasTextSelection: backend.hasHighlightedText
@@ -48,25 +47,20 @@ Window {
     }
 
     function syncInputRegion() {
+        console.log("FLOG syncInputRegion")
         if (!backend.overlayVisible) {
             backend.setOverlayInputRegion(overlay, false)
             return
         }
         // Keep the full frozen overlay interactive so resize handles, candidate chips,
         // the top mode pill, and click-outside redraw always work reliably on Wayland.
-        backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
+        backend.configureOverlayWindow(overlay, true, backend.overlayScreen)
         backend.setOverlayInputRegion(overlay, false)
     }
 
     function syncPanelFromBackend() {
-        const minW = backend.chatOpen ? 410 : 372
-        const minH = backend.chatOpen ? chatPanelH : compactPanelH
-        panelLocalW = Math.max(minW, panelLocalW)
-        panelLocalH = Math.max(minH, panelLocalH)
-        if (!backend.chatOpen) {
-            panelLocalW = 372
-            panelLocalH = compactPanelH
-        }
+        panelLocalW = Math.max(372, panelLocalW)
+        panelLocalH = Math.max(compactPanelH, panelLocalH)
         panelLocalX = backend.panelX
         panelLocalY = backend.panelY
         panelLocalX = Math.min(Math.max(12, panelLocalX), overlay.width - panelLocalW - 12)
@@ -79,7 +73,7 @@ Window {
         function onOverlayChanged() {
             if (backend.overlayVisible) {
                 backend.setOverlaySize(overlay.width, overlay.height)
-                backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
+                backend.configureOverlayWindow(overlay, true, backend.overlayScreen)
                 overlay.show()
                 overlay.raise()
                 Qt.callLater(overlay.grabKeys)
@@ -90,14 +84,6 @@ Window {
                 overlay.hide()
             }
         }
-        function onSettingsChanged() {
-            if (backend.overlayVisible) {
-                backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
-                if (!backend.settingsVisible)
-                    Qt.callLater(overlay.grabKeys)
-                Qt.callLater(overlay.syncInputRegion)
-            }
-        }
         function onSelectionChanged() {
             if (!backend.hasPreview) {
                 previewExpanded = false
@@ -105,28 +91,16 @@ Window {
                 panelLocalH = compactPanelH
             } else {
                 syncPanelFromBackend()
-                askField.forceActiveFocus()
             }
             Qt.callLater(overlay.syncInputRegion)
             if (!backend.hasPreview && backend.overlayVisible)
                 Qt.callLater(overlay.grabKeys)
         }
         function onHighlightedTextChanged() {
-            if (backend.hasPreview && !backend.chatOpen) {
+            if (backend.hasPreview) {
                 panelLocalH = Math.max(panelLocalH, compactPanelH)
                 panelLocalY = Math.min(Math.max(68, panelLocalY), overlay.height - panelLocalH - 12)
             }
-        }
-        function onChatChanged() {
-            if (!backend.hasPreview)
-                return
-            if (backend.chatOpen) {
-                panelLocalW = Math.max(panelLocalW, 410)
-                panelLocalH = Math.max(panelLocalH, chatPanelH)
-                panelLocalX = Math.min(panelLocalX, overlay.width - panelLocalW - 12)
-                panelLocalY = Math.min(panelLocalY, overlay.height - panelLocalH - 12)
-            }
-            Qt.callLater(overlay.syncInputRegion)
         }
         function onCapturingChanged() {
             if (backend.overlayVisible && !backend.capturing && !backend.hasPreview)
@@ -161,7 +135,6 @@ Window {
             if (kind === "recircle") return "qrc:/icons/recircle.svg"
             if (kind === "settings") return "qrc:/icons/settings.svg"
             if (kind === "copy") return "qrc:/icons/copy.svg"
-            if (kind === "lasso") return "qrc:/icons/lasso.svg"
             if (kind === "highlighter") return "qrc:/icons/highlighter.svg"
             if (kind === "expand") return "qrc:/icons/expand.svg"
             if (kind === "check") return "qrc:/icons/check.svg"
@@ -243,8 +216,8 @@ Window {
                 event.accepted = true
                 return
             }
-            // Don't hijack typing when the user is editing a prompt or selecting text in the snippet box.
-            const typingInField = askField.activeFocus || textSnippetArea.activeFocus
+            // Don't hijack typing when the user is selecting text in the snippet box.
+            const typingInField = textSnippetArea.activeFocus
             if (event.key === Qt.Key_Tab) {
                 backend.selectionMode = backend.selectionMode === 0 ? 1 : 0
                 event.accepted = true
@@ -255,8 +228,14 @@ Window {
             if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_C) {
                 if (backend.hasHighlightedText)
                     backend.copyHighlightedText()
-                else if (backend.chatOpen)
-                    backend.copyAnswer()
+                else
+                    backend.copyImage()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (backend.hasPreview && !backend.drawing)
+                    backend.searchImage()
                 event.accepted = true
                 return
             }
@@ -266,6 +245,8 @@ Window {
                 backend.selectionMode = 0
             else if (event.key === Qt.Key_2 || event.key === Qt.Key_T || event.key === Qt.Key_H)
                 backend.selectionMode = 1
+            else if (event.key === Qt.Key_E)
+                backend.extractTextFromSelection()
             else if (event.key === Qt.Key_BracketRight)
                 backend.cycleCandidate(1)
             else if (event.key === Qt.Key_BracketLeft)
@@ -290,41 +271,38 @@ Window {
             id: drawArea
             anchors.fill: parent
             z: 1
-            enabled: backend.overlayVisible && !backend.capturing && !backend.settingsVisible && !overlay.previewExpanded
+            enabled: backend.overlayVisible && !backend.capturing && !backend.searching && !overlay.previewExpanded
             acceptedButtons: Qt.LeftButton
             hoverEnabled: true
             cursorShape: overlay.highlightMode ? Qt.IBeamCursor : Qt.CrossCursor
             focus: false
             onPressed: (mouse) => {
-                if (backend.streaming || backend.capturing)
+                if (backend.searching || backend.capturing)
                     return
                 if (mouse.button !== Qt.LeftButton)
                     return
-                // Hold Shift in Circle mode to temporarily highlight text.
+                // Hold Shift in Box mode to temporarily highlight text.
                 if ((mouse.modifiers & Qt.ShiftModifier) && backend.selectionMode === 0)
                     backend.selectionMode = 1
                 keyScope.forceActiveFocus()
-                backend.beginStroke(mouse.x, mouse.y)
+                backend.beginSelection(mouse.x, mouse.y)
             }
             onPositionChanged: (mouse) => {
                 overlay.tipX = mouse.x
                 overlay.tipY = mouse.y
-                if (pressed && backend.drawing) {
-                    backend.addStrokePoint(mouse.x, mouse.y)
-                    if (overlay.highlightMode)
-                        backend.updateLiveHighlight()
-                }
+                if (pressed && backend.drawing)
+                    backend.updateSelection(mouse.x, mouse.y)
             }
             onReleased: {
                 if (!backend.drawing)
                     return
-                backend.endStroke(overlay.width, overlay.height)
+                backend.endSelection(overlay.width, overlay.height)
             }
             onDoubleClicked: (mouse) => {
-                if (overlay.highlightMode && !backend.streaming && !backend.capturing) {
-                    backend.beginStroke(mouse.x - 4, mouse.y)
-                    backend.addStrokePoint(mouse.x + 4, mouse.y)
-                    backend.endStroke(overlay.width, overlay.height)
+                if (overlay.highlightMode && !backend.searching && !backend.capturing) {
+                    backend.beginSelection(mouse.x - 4, mouse.y - 4)
+                    backend.updateSelection(mouse.x + 4, mouse.y + 4)
+                    backend.endSelection(overlay.width, overlay.height)
                 }
             }
         }
@@ -592,79 +570,52 @@ Window {
             }
         }
 
-        // Circle/lasso stroke canvas (visible while actively drawing in Circle mode).
-        Canvas {
-            id: strokeCanvas
+        // Axis-aligned selection marquee (visible while dragging a box).
+        Item {
+            id: marquee
             anchors.fill: parent
             z: 3
-            visible: backend.drawing && !backend.capturing && backend.selectionMode === 0
-            antialiasing: true
-            renderTarget: Canvas.FramebufferObject
-            renderStrategy: Canvas.Cooperative
+            visible: backend.drawing && !backend.capturing
 
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.clearRect(0, 0, width, height)
-                const pts = backend.strokePoints
-                if (pts.length < 2)
-                    return
+            property rect sel: Qt.rect(backend.marqueeRect.x, backend.marqueeRect.y,
+                                       backend.marqueeRect.width, backend.marqueeRect.height)
 
-                ctx.lineJoin = "round"
-                ctx.lineCap = "round"
-
-                function strokePath(w, color) {
-                    ctx.strokeStyle = color
-                    ctx.lineWidth = w
-                    ctx.beginPath()
-                    ctx.moveTo(pts[0].x, pts[0].y)
-                    for (let i = 1; i < pts.length; ++i)
-                        ctx.lineTo(pts[i].x, pts[i].y)
-                    ctx.stroke()
-                }
-
-                strokePath(8, "rgba(0, 0, 0, 0.28)")
-                strokePath(3, theme.accent)
+            // Dim everything outside the drag rectangle.
+            Rectangle {
+                x: 0; y: 0
+                width: parent.width
+                height: Math.max(0, marquee.sel.y)
+                color: "#5C000000"
+            }
+            Rectangle {
+                x: 0; y: marquee.sel.y + marquee.sel.height
+                width: parent.width
+                height: Math.max(0, parent.height - (marquee.sel.y + marquee.sel.height))
+                color: "#5C000000"
+            }
+            Rectangle {
+                x: 0; y: marquee.sel.y
+                width: Math.max(0, marquee.sel.x)
+                height: marquee.sel.height
+                color: "#5C000000"
+            }
+            Rectangle {
+                x: marquee.sel.x + marquee.sel.width
+                y: marquee.sel.y
+                width: Math.max(0, parent.width - (marquee.sel.x + marquee.sel.width))
+                height: marquee.sel.height
+                color: "#5C000000"
             }
 
-            Connections {
-                target: backend
-                function onStrokeChanged() { strokeCanvas.requestPaint() }
-            }
-        }
-
-        // Highlighter ribbon canvas (visible while actively brushing in Highlight mode).
-        Canvas {
-            id: highlightCanvas
-            anchors.fill: parent
-            z: 3
-            visible: backend.drawing && !backend.capturing && backend.selectionMode === 1
-            antialiasing: true
-            renderTarget: Canvas.FramebufferObject
-            renderStrategy: Canvas.Cooperative
-
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.clearRect(0, 0, width, height)
-                const pts = backend.strokePoints
-                if (pts.length < 2)
-                    return
-
-                ctx.lineJoin = "round"
-                ctx.lineCap = "round"
-                ctx.strokeStyle = "rgba(255, 214, 10, 0.34)"
-                ctx.lineWidth = 26
-                ctx.beginPath()
-                ctx.moveTo(pts[0].x, pts[0].y)
-                for (let i = 1; i < pts.length; ++i)
-                    ctx.lineTo(pts[i].x, pts[i].y)
-                ctx.stroke()
-            }
-
-            Connections {
-                target: backend
-                function onStrokeChanged() { highlightCanvas.requestPaint() }
+            Rectangle {
+                x: marquee.sel.x
+                y: marquee.sel.y
+                width: marquee.sel.width
+                height: marquee.sel.height
+                color: overlay.highlightMode ? "#22FFD60A" : "#12FFFFFF"
+                border.width: 2
+                border.color: overlay.highlightMode ? "#FFD60A" : theme.accent
+                antialiasing: true
             }
         }
 
@@ -673,7 +624,7 @@ Window {
             id: tipBubble
             z: 3
             backdrop: null
-            visible: overlay.selectingMode && !backend.settingsVisible && !backend.capturing && !backend.drawing
+            visible: overlay.selectingMode && !backend.capturing && !backend.drawing
             width: tipRow.width + 20
             height: 30
             radius: 15
@@ -702,8 +653,8 @@ Window {
                     text: backend.error.length
                           ? backend.error
                           : (overlay.highlightMode
-                             ? qsTr("Brush over text to highlight")
-                             : qsTr("Click an object, or circle a region"))
+                             ? qsTr("Drag a box over text to highlight")
+                             : qsTr("Click an object, or drag a box"))
                     color: "#F2F2F7"
                     font.pixelSize: 12
                     font.weight: Font.Medium
@@ -717,7 +668,7 @@ Window {
             id: modePill
             z: 5
             backdrop: null
-            visible: backend.overlayVisible && !backend.settingsVisible && !overlay.previewExpanded
+            visible: backend.overlayVisible && !overlay.previewExpanded
             x: (overlay.width - width) / 2
             y: 16
             width: pillRow.width + 18
@@ -731,28 +682,30 @@ Window {
                 anchors.centerIn: parent
                 spacing: 6
 
-                // Circle mode pill tab
+                // Box selection mode pill tab
                 Rectangle {
                     height: 32
-                    width: circleTabRow.width + 18
+                    width: boxTabRow.width + 18
                     radius: 16
                     color: backend.selectionMode === 0
                            ? "#38FFFFFF"
-                           : (circleTabArea.containsMouse ? "#20FFFFFF" : "transparent")
+                           : (boxTabArea.containsMouse ? "#20FFFFFF" : "transparent")
 
                     Row {
-                        id: circleTabRow
+                        id: boxTabRow
                         anchors.centerIn: parent
                         spacing: 6
-                        Image {
-                            width: 16; height: 16
-                            source: "qrc:/icons/lasso.svg"
-                            sourceSize.width: 32; sourceSize.height: 32
-                            smooth: true
+                        Rectangle {
+                            width: 16
+                            height: 12
+                            radius: 2
+                            color: "transparent"
+                            border.width: 1.5
+                            border.color: backend.selectionMode === 0 ? "#FFFFFF" : "#B8E8E8ED"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Text {
-                            text: qsTr("Circle")
+                            text: qsTr("Box")
                             color: backend.selectionMode === 0 ? "#FFFFFF" : "#B8E8E8ED"
                             font.pixelSize: 12
                             font.weight: backend.selectionMode === 0 ? Font.DemiBold : Font.Medium
@@ -761,7 +714,7 @@ Window {
                     }
 
                     MouseArea {
-                        id: circleTabArea
+                        id: boxTabArea
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -816,11 +769,6 @@ Window {
 
                 IconButton {
                     width: 30; height: 30
-                    kind: "settings"
-                    onClicked: backend.settingsVisible = true
-                }
-                IconButton {
-                    width: 30; height: 30
                     kind: "close"
                     onClicked: backend.dismiss()
                 }
@@ -832,7 +780,7 @@ Window {
             id: loadingBubble
             z: 5
             backdrop: null
-            visible: backend.overlayVisible && (backend.capturing || (backend.ocrDetecting && backend.hasPreview)) && !backend.settingsVisible
+            visible: backend.overlayVisible && (backend.capturing || backend.searching || (backend.ocrDetecting && backend.hasPreview))
             width: loadingRow.width + 22
             height: 32
             radius: 16
@@ -883,7 +831,8 @@ Window {
                 }
 
                 Text {
-                    text: backend.ocrDetecting ? qsTr("Reading text…") : qsTr("Detecting…")
+                    text: backend.searching ? qsTr("Sending to Google Lens…")
+                          : (backend.ocrDetecting ? qsTr("Reading text…") : qsTr("Detecting…"))
                     color: "#F2F2F7"
                     font.pixelSize: 12
                     font.weight: Font.Medium
@@ -892,7 +841,8 @@ Window {
             }
         }
 
-        // Unified floating Ask & Text Highlight panel (handles image asks, text highlights, and chat seamlessly)
+        // Floating actions panel: search the selection on Google Lens, or pull
+        // its text out with OCR.
         GlassChrome {
             id: panel
             z: 4
@@ -914,7 +864,7 @@ Window {
             Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
             function clampPanel(syncMask) {
-                const minH = backend.chatOpen ? 240 : overlay.compactPanelH
+                const minH = overlay.compactPanelH
                 overlay.panelLocalW = Math.min(Math.max(320, overlay.panelLocalW), overlay.width - 24)
                 overlay.panelLocalH = Math.min(Math.max(minH, overlay.panelLocalH), overlay.height - 80)
                 overlay.panelLocalX = Math.min(Math.max(12, overlay.panelLocalX), overlay.width - overlay.panelLocalW - 12)
@@ -933,7 +883,7 @@ Window {
                 Item {
                     id: headerWrap
                     Layout.fillWidth: true
-                    Layout.preferredHeight: backend.chatOpen ? 42 : 52
+                    Layout.preferredHeight: 52
 
                     MouseArea {
                         anchors.fill: parent
@@ -975,7 +925,7 @@ Window {
                         z: 2
 
                         Item {
-                            Layout.preferredWidth: backend.chatOpen ? 52 : 68
+                            Layout.preferredWidth: 68
                             Layout.preferredHeight: parent.height
 
                             Rectangle {
@@ -1011,16 +961,14 @@ Window {
                             Row {
                                 spacing: 6
                                 Label {
-                                    text: backend.chatOpen
-                                          ? qsTr("Chat")
-                                          : (overlay.hasTextSelection ? qsTr("Highlighted text") : qsTr("Ask about this"))
+                                    text: overlay.hasTextSelection ? qsTr("Extracted text") : qsTr("Selection")
                                     color: "#F2F2F7"
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Rectangle {
-                                    visible: backend.selectionKind.length > 0 && !backend.chatOpen
+                                    visible: backend.selectionKind.length > 0
                                     radius: 6
                                     color: "#26FFFFFF"
                                     height: 18
@@ -1037,7 +985,11 @@ Window {
                                 }
                             }
                             Label {
-                                text: backend.model.length ? backend.model : backend.provider
+                                text: {
+                                    const r = backend.selectionRect
+                                    const size = Math.round(r.width) + "×" + Math.round(r.height)
+                                    return backend.selectionKind.length ? backend.selectionKind + " · " + size : size
+                                }
                                 color: "#B8E8E8ED"
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -1047,16 +999,8 @@ Window {
 
                         IconButton {
                             kind: "recircle"
-                            enabled: !backend.streaming
-                            onClicked: {
-                                askField.text = ""
-                                backend.clearStroke()
-                            }
-                        }
-                        IconButton {
-                            kind: "settings"
-                            enabled: !backend.streaming
-                            onClicked: backend.settingsVisible = true
+                            enabled: !backend.searching
+                            onClicked: backend.clearSelection()
                         }
                         IconButton {
                             kind: "close"
@@ -1075,9 +1019,9 @@ Window {
                     z: 2
                 }
 
-                // Extracted / highlighted text box (collapsible once chat starts)
+                // Extracted text from the highlighter or the Extract Text action.
                 ScrollView {
-                    visible: overlay.hasTextSelection && !backend.chatOpen
+                    visible: overlay.hasTextSelection
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? Math.min(104, Math.max(44, textSnippetArea.contentHeight + 16)) : 0
                     clip: true
@@ -1102,15 +1046,14 @@ Window {
                     }
                 }
 
-                // Quick actions for highlighted text (Copy + Explain/Translate/Summarize)
                 Flow {
-                    visible: overlay.hasTextSelection && !backend.chatOpen
                     Layout.fillWidth: true
                     spacing: 6
                     z: 2
 
                     QuietButton {
                         id: copyTextBtn
+                        visible: overlay.hasTextSelection
                         primary: true
                         property bool justCopied: false
                         text: justCopied ? qsTr("Copied!") : qsTr("Copy Text")
@@ -1126,186 +1069,34 @@ Window {
                         }
                     }
 
-                    Repeater {
-                        model: [qsTr("Explain"), qsTr("Translate"), qsTr("Summarize")]
-                        delegate: QuietButton {
-                            required property string modelData
-                            text: modelData
-                            onClicked: backend.askHighlighted(modelData)
-                        }
-                    }
-                }
-
-                // Quick actions for visual/object selection before chat starts
-                Flow {
-                    visible: !overlay.hasTextSelection && !backend.chatOpen
-                    Layout.fillWidth: true
-                    spacing: 6
-                    z: 2
-
-                    Repeater {
-                        model: [qsTr("What is this?"), qsTr("Extract text"), qsTr("Explain")]
-                        delegate: QuietButton {
-                            required property string modelData
-                            text: modelData
-                            onClicked: {
-                                if (modelData === qsTr("Extract text")) {
-                                    backend.extractTextFromSelection()
-                                } else {
-                                    backend.submitAsk(modelData)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Chat transcript (works for both image asks and highlighted-text asks!)
-                ScrollView {
-                    id: chatScroll
-                    visible: backend.chatOpen
-                    Layout.fillWidth: true
-                    Layout.fillHeight: backend.chatOpen
-                    Layout.preferredHeight: backend.chatOpen ? -1 : 0
-                    Layout.maximumHeight: backend.chatOpen ? -1 : 0
-                    clip: true
-                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-
-                    Column {
-                        id: chatColumn
-                        width: chatScroll.availableWidth
-                        spacing: 8
-
-                        Repeater {
-                            model: backend.chatMessages
-                            delegate: Rectangle {
-                                required property var modelData
-                                width: chatColumn.width
-                                height: bubbleText.implicitHeight + 16
-                                radius: 12
-                                color: modelData.role === "user" ? "#28FFFFFF" : "#14FFFFFF"
-
-                                Text {
-                                    id: bubbleText
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.top: parent.top
-                                    anchors.margins: 8
-                                    text: modelData.text
-                                    color: "#F2F2F7"
-                                    wrapMode: Text.Wrap
-                                    textFormat: modelData.role === "assistant" ? Text.MarkdownText : Text.PlainText
-                                    font.pixelSize: 12
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            visible: backend.streaming || backend.answer.length > 0
-                            width: chatColumn.width
-                            height: liveText.implicitHeight + 16
-                            radius: 12
-                            color: "#14FFFFFF"
-
-                            Text {
-                                id: liveText
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                anchors.margins: 8
-                                text: backend.answer.length ? backend.answer : qsTr("…")
-                                color: "#F2F2F7"
-                                wrapMode: Text.Wrap
-                                textFormat: Text.MarkdownText
-                                font.pixelSize: 12
-                            }
-                        }
-                    }
-
-                    Connections {
-                        target: backend
-                        function onAnswerChanged() { Qt.callLater(() => chatScroll.ScrollBar.vertical.position = 1.0) }
-                        function onChatChanged() { Qt.callLater(() => chatScroll.ScrollBar.vertical.position = 1.0) }
-                    }
-                }
-
-                // Unified composer
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 36
-                    spacing: 8
-                    z: 3
-
-                    TextField {
-                        id: askField
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 36
-                        // Material's style animates its placeholder up and out of the
-                        // box when the field gets focus or text ("FloatingPlaceholder"),
-                        // which lands it on top of our rounded background. Use an empty
-                        // placeholder and paint a static hint inside the field instead.
-                        placeholderText: ""
-                        enabled: !backend.streaming
-                        color: "#F2F2F7"
-                        font.pixelSize: 13
-                        verticalAlignment: TextInput.AlignVCenter
-                        leftPadding: 12
-                        rightPadding: 12
-                        onAccepted: {
-                            if (overlay.hasTextSelection && !backend.chatOpen)
-                                backend.askHighlighted(text)
-                            else
-                                backend.submitAsk(text)
-                            text = ""
-                        }
-                        Keys.onEscapePressed: (event) => {
-                            overlay.handleEscape()
-                            event.accepted = true
-                        }
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: askField.leftPadding
-                            anchors.right: parent.right
-                            anchors.rightMargin: askField.rightPadding
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: backend.chatOpen
-                                  ? qsTr("Follow up…")
-                                  : (overlay.hasTextSelection ? qsTr("Ask about this text…") : qsTr("Ask…"))
-                            color: "#99E8E8ED"
-                            opacity: askField.enabled ? 1 : 0.4
-                            elide: Text.ElideRight
-                            font.pixelSize: 13
-                            visible: !askField.text.length && !askField.preeditText
-                        }
-                        background: Rectangle {
-                            radius: 10
-                            color: "#33FFFFFF"
-                            border.color: askField.activeFocus ? "#66FFFFFF" : "#22FFFFFF"
-                            border.width: 1
-                        }
+                    QuietButton {
+                        primary: !overlay.hasTextSelection
+                        text: qsTr("Search Image")
+                        enabled: !backend.searching && !backend.ocrDetecting
+                        onClicked: backend.searchImage()
                     }
 
                     QuietButton {
-                        primary: true
-                        implicitHeight: 36
-                        text: backend.streaming ? qsTr("Stop") : qsTr("Ask")
-                        onClicked: {
-                            if (backend.streaming) {
-                                backend.cancelStream()
-                            } else {
-                                if (overlay.hasTextSelection && !backend.chatOpen)
-                                    backend.askHighlighted(askField.text)
-                                else
-                                    backend.submitAsk(askField.text)
-                                askField.text = ""
-                            }
-                        }
+                        visible: !overlay.hasTextSelection
+                        text: backend.ocrDetecting ? qsTr("Extracting…") : qsTr("Extract Text")
+                        enabled: !backend.searching && !backend.ocrDetecting
+                        onClicked: backend.extractTextFromSelection()
                     }
 
-                    IconButton {
-                        visible: backend.chatOpen
-                        kind: "copy"
-                        onClicked: backend.copyAnswer()
+                    QuietButton {
+                        text: qsTr("Copy Image")
+                        enabled: !backend.searching
+                        onClicked: backend.copyImage()
                     }
+                }
+
+                Label {
+                    visible: !overlay.hasTextSelection
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    color: "#B8E8E8ED"
+                    font.pixelSize: 11
+                    text: qsTr("Search opens Google Lens in your browser. Extract Text reads the selection with OCR.")
                 }
             }
 
@@ -1464,14 +1255,15 @@ Window {
                     color: "#F2F2F7"
                     font.pixelSize: 13
                 }
-                Label { text: qsTr("1 / C — Circle & click detection"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("1 / C — Box selection & click detection"); color: "#E8E8ED"; font.pixelSize: 12 }
                 Label { text: qsTr("2 / T / H — Text highlighter"); color: "#E8E8ED"; font.pixelSize: 12 }
-                Label { text: qsTr("Tab — switch Circle / Highlight"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("Tab — switch Box / Highlight"); color: "#E8E8ED"; font.pixelSize: 12 }
                 Label { text: qsTr("Shift + drag — quick text highlight"); color: "#E8E8ED"; font.pixelSize: 12 }
                 Label { text: qsTr("[ / ] — tighter / broader detection"); color: "#E8E8ED"; font.pixelSize: 12 }
-                Label { text: qsTr("Ctrl + C — copy highlighted text or answer"); color: "#E8E8ED"; font.pixelSize: 12 }
-                Label { text: qsTr("Enter — ask · Esc — dismiss"); color: "#E8E8ED"; font.pixelSize: 12 }
-                Label { text: qsTr("? — toggle shortcuts"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("Enter — search the selection on Google Lens"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("E — extract text from the selection"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("Ctrl + C — copy text or selection image"); color: "#E8E8ED"; font.pixelSize: 12 }
+                Label { text: qsTr("Esc — dismiss · ? — toggle shortcuts"); color: "#E8E8ED"; font.pixelSize: 12 }
             }
         }
     }

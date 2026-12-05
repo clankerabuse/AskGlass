@@ -939,7 +939,7 @@ ObjectDetectResult buildResult(const Candidate &best, const std::vector<Candidat
     ObjectDetectResult result;
     if (!std::isfinite(best.score) || best.contour.size() < 3) {
         result.error = QCoreApplication::translate("ObjectDetect",
-                                                   "No image or object found under the click — try circling instead.");
+                                                   "No image or object found under the click — try dragging a box instead.");
         return result;
     }
 
@@ -951,7 +951,7 @@ ObjectDetectResult buildResult(const Candidate &best, const std::vector<Candidat
 
     if (box.width < 12 || box.height < 12 || box.area() > ctx.fullW * ctx.fullH * 0.95) {
         result.error = QCoreApplication::translate("ObjectDetect",
-                                                   "Detection grabbed too much — try circling the region.");
+                                                   "Detection grabbed too much — try dragging a box instead.");
         return result;
     }
 
@@ -1029,7 +1029,7 @@ ObjectDetectResult detectObjectAt(const QImage &image, QPoint click)
     }
     if (all.empty()) {
         result.error = QCoreApplication::translate("ObjectDetect",
-                                                   "No image or object found under the click — try circling instead.");
+                                                   "No image or object found under the click — try dragging a box instead.");
         return result;
     }
 
@@ -1045,7 +1045,7 @@ ObjectDetectResult detectObjectAt(const QImage &image, QPoint click)
                  sorted.end());
     if (sorted.empty() || !std::isfinite(sorted.front().score)) {
         result.error = QCoreApplication::translate("ObjectDetect",
-                                                   "No image or object found under the click — try circling instead.");
+                                                   "No image or object found under the click — try dragging a box instead.");
         return result;
     }
 
