@@ -22,6 +22,7 @@ HEADERS += \
     src/ocr.h \
     src/provider.h \
     src/secrets.h \
+    src/session.h \
     src/settingsstore.h \
     src/theme.h \
     src/translator.h
@@ -36,6 +37,7 @@ SOURCES += \
     src/ocr.cpp \
     src/provider.cpp \
     src/secrets.cpp \
+    src/session.cpp \
     src/settingsstore.cpp \
     src/theme.cpp \
     src/translator.cpp

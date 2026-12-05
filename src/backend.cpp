@@ -7,6 +7,7 @@
 #include "ocr.h"
 #include "provider.h"
 #include "secrets.h"
+#include "session.h"
 
 #include <LayerShellQt/Window>
 
@@ -1054,6 +1055,11 @@ QString Backend::checkJson() const
     object.insert("ok", true);
     object.insert("grim", !QStandardPaths::findExecutable("grim").isEmpty());
     object.insert("hyprctl", !QStandardPaths::findExecutable("hyprctl").isEmpty());
+    const Desktop desktop = detectDesktop();
+    object.insert("desktop", desktop == Desktop::Hyprland ? QStringLiteral("hyprland")
+                                  : desktop == Desktop::Kde    ? QStringLiteral("kde")
+                                                               : QStringLiteral("unknown"));
+    object.insert("spectacle", !QStandardPaths::findExecutable("spectacle").isEmpty());
     object.insert("tesseract", !QStandardPaths::findExecutable("tesseract").isEmpty());
     object.insert("tessdata", QFile::exists(QStringLiteral("/usr/share/tessdata/eng.traineddata")));
     object.insert("provider", m_settings.provider);
