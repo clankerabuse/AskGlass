@@ -1,6 +1,9 @@
 post_install() {
   # Runs as root, so the bind is added per-user afterwards.
   cat <<'EOF'
+==> GlassAsk installed. Start the tray daemon now, or add `glassask` to your
+    Hyprland autostart so screen capture is always ready.
+
 ==> GlassAsk's hotkey is SUPER + SHIFT + PRINT. Bind it as your own user:
 
       glassask-install-bind
@@ -9,6 +12,9 @@ post_install() {
     Or add the line yourself to ~/.config/hypr/bindings.lua:
       o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
     then reload Hyprland (hyprctl reload).
+
+    On KDE Plasma, bind it in System Settings → Keyboard → Shortcuts → Add New
+    → Command or Script: command `glassask circle`, shortcut Super+Shift+Print.
 EOF
 }
 

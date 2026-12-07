@@ -2,8 +2,9 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-"$ROOT/bin/build"
+"$ROOT/bin/deps" --install
 cd "$ROOT/pkgbuild"
-makepkg -fsi "$@"
+makepkg -fsci "$@"
 # Bind the default hotkey for the invoking user (makepkg already ran as root).
-"$ROOT/bin/install-bind"
+"$ROOT/bin/install-bind" \
+    || echo "glassask: installed; bind the hotkey manually (see the message above)." >&2

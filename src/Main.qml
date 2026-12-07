@@ -7,6 +7,7 @@ Item {
     id: root
 
     Platform.SystemTrayIcon {
+        id: tray
         visible: true
         icon.name: "glassask"
         tooltip: qsTr("GlassAsk")
@@ -28,6 +29,18 @@ Item {
         onActivated: (reason) => {
             if (reason === Platform.SystemTrayIcon.Trigger)
                 backend.startCircle()
+        }
+    }
+
+    Connections {
+        target: backend
+        function onErrorChanged() {
+            // Capture failures leave the overlay hidden; without this the hotkey
+            // would look like a no-op. Only notify errors raised outside a
+            // running overlay (streaming errors are already shown in the panel).
+            if (backend.error.length > 0 && !backend.overlayVisible)
+                tray.showMessage(qsTr("GlassAsk"), backend.error,
+                                 Platform.SystemTrayIcon.Warning, 6000)
         }
     }
 

@@ -1,0 +1,27 @@
+pkgbase = glassask
+	pkgdesc = Circle a screen region on Omarchy and ask your own model about it
+	pkgver = 0.1.0
+	pkgrel = 5
+	install = glassask.install
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = gcc
+	makedepends = make
+	makedepends = pkgconf
+	makedepends = npm
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = qt6-wayland
+	depends = layer-shell-qt
+	depends = grim
+	depends = libsecret
+	depends = opencv
+	depends = tesseract
+	depends = tesseract-data-eng
+	depends = curl
+	depends = xdg-desktop-portal
+	depends = nodejs
+	optdepends = spectacle: screen capture on KDE Plasma
+
+pkgname = glassask

@@ -19,6 +19,7 @@
 #include <QLineF>
 #include <QQuickWindow>
 #include <QRegion>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
@@ -373,6 +374,13 @@ void Backend::startCircle()
             }
             m_freeze = capture.image;
             ++m_freezeToken;
+            m_overlayScreen = nullptr;
+            for (QScreen *screen : QGuiApplication::screens()) {
+                if (!capture.monitorName.isEmpty() && screen->name() == capture.monitorName) {
+                    m_overlayScreen = screen;
+                    break;
+                }
+            }
             m_overlayVisible = true;
             emit capturingChanged();
             emit overlayChanged();
@@ -1054,6 +1062,8 @@ QString Backend::checkJson() const
     object.insert("ok", true);
     object.insert("grim", !QStandardPaths::findExecutable("grim").isEmpty());
     object.insert("hyprctl", !QStandardPaths::findExecutable("hyprctl").isEmpty());
+    object.insert("spectacle", !QStandardPaths::findExecutable("spectacle").isEmpty());
+    object.insert("capture", captureBackendName());
     object.insert("tesseract", !QStandardPaths::findExecutable("tesseract").isEmpty());
     object.insert("tessdata", QFile::exists(QStringLiteral("/usr/share/tessdata/eng.traineddata")));
     object.insert("provider", m_settings.provider);
@@ -1067,7 +1077,11 @@ void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboa
     auto *quick = qobject_cast<QQuickWindow *>(windowObject);
     if (!quick)
         return;
+    if (m_overlayScreen)
+        quick->setScreen(m_overlayScreen);
     if (auto *layer = LayerShellQt::Window::get(quick)) {
+        if (m_overlayScreen)
+            layer->setScreen(m_overlayScreen);
         layer->setLayer(LayerShellQt::Window::LayerOverlay);
         layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop
                                                         | LayerShellQt::Window::AnchorBottom

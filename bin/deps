@@ -1,0 +1,112 @@
+#!/bin/sh
+# GlassAsk dependency preflight.
+#
+#   bin/deps              check build dependencies
+#   bin/deps --runtime    also require the Hyprland capture tools and helpers
+#   bin/deps --install    install missing build packages with pacman
+#
+# Missing packages are collected in one pass, so a fresh checkout can be
+# fixed with a single pacman command instead of one compiler error at a time.
+set -eu
+
+install=0
+runtime=0
+for arg in "$@"; do
+    case "$arg" in
+        --install) install=1 ;;
+        --runtime) runtime=1 ;;
+        -h|--help) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; exit 0 ;;
+        *) printf 'usage: %s [--runtime] [--install]\n' "$0" >&2; exit 2 ;;
+    esac
+done
+
+missing_pkgs=""
+missing_notes=""
+
+add_missing() {
+    pkg=$1
+    note=$2
+    case " $missing_pkgs " in
+        *" $pkg "*) ;;
+        *) missing_pkgs="$missing_pkgs $pkg" ;;
+    esac
+    missing_notes="$missing_notes
+  - $note"
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+have_pc() { pkg-config --exists "$1" 2>/dev/null; }
+
+have qmake6 || add_missing qt6-base 'qmake6 (Qt 6 build tool)'
+have make || add_missing base-devel 'make'
+have g++ || add_missing base-devel 'g++'
+have pkg-config || add_missing base-devel 'pkg-config'
+
+for pc in Qt6Core Qt6DBus Qt6Network Qt6Concurrent; do
+    have_pc "$pc" || add_missing qt6-base "pkg-config $pc"
+done
+have_pc Qt6Quick || add_missing qt6-declarative 'pkg-config Qt6Quick'
+have_pc Qt6QuickControls2 || add_missing qt6-declarative 'pkg-config Qt6QuickControls2'
+have_pc libsecret-1 || add_missing libsecret 'pkg-config libsecret-1'
+have_pc tesseract || add_missing tesseract 'pkg-config tesseract (OCR)'
+have_pc lept || add_missing leptonica 'pkg-config lept (Leptonica, OCR)'
+
+if ! have_pc opencv5; then
+    add_missing opencv 'pkg-config opencv5 (OpenCV 5)'
+else
+    opencv_inc=$(pkg-config --cflags-only-I opencv5 2>/dev/null | sed -n 's/^-I//p' | head -n 1)
+    if [ -n "$opencv_inc" ] && [ ! -f "$opencv_inc/opencv2/geometry/2d.hpp" ]; then
+        add_missing opencv 'opencv2/geometry/2d.hpp (OpenCV >= 5.0)'
+    fi
+    for lib in opencv_saliency opencv_ximgproc opencv_geometry opencv_imgproc opencv_imgcodecs opencv_core; do
+        ldconfig -p 2>/dev/null | grep -q "lib$lib\.so" || add_missing opencv "lib$lib"
+    done
+fi
+
+if ! ldconfig -p 2>/dev/null | grep -q 'libLayerShellQtInterface\.so' \
+        || [ ! -f /usr/include/LayerShellQt/Window ]; then
+    add_missing layer-shell-qt 'LayerShellQtInterface (Wayland overlay)'
+fi
+
+if [ "$runtime" -eq 1 ]; then
+    if have hyprctl; then
+        have grim || add_missing grim 'grim (Hyprland screen capture)'
+    elif ! have spectacle; then
+        add_missing spectacle 'spectacle (KDE) or hyprland + grim (Hyprland)'
+    fi
+    have node || add_missing nodejs 'node (OpenCode helper)'
+fi
+
+if [ -z "$missing_pkgs" ]; then
+    exit 0
+fi
+
+printf 'GlassAsk is missing dependencies:%s\n\n' "$missing_notes" >&2
+
+if [ "$install" -eq 0 ]; then
+    if have pacman; then
+        printf 'Install them with:\n\n    sudo pacman -S --needed%s\n\n' "$missing_pkgs" >&2
+    else
+        printf 'Install these packages with your package manager:%s\n' "$missing_pkgs" >&2
+    fi
+    exit 1
+fi
+
+if ! have pacman; then
+    printf 'pacman not found; install these with your package manager:%s\n' "$missing_pkgs" >&2
+    exit 1
+fi
+
+printf 'Installing:%s\n' "$missing_pkgs"
+if [ "$(id -u)" -eq 0 ]; then
+    pacman -S --needed --noconfirm $missing_pkgs
+elif have sudo; then
+    sudo pacman -S --needed --noconfirm $missing_pkgs
+elif have doas; then
+    doas pacman -S --needed --noconfirm $missing_pkgs
+elif have pkexec; then
+    pkexec pacman -S --needed --noconfirm $missing_pkgs
+else
+    printf 'Run as root: pacman -S --needed --noconfirm%s\n' "$missing_pkgs" >&2
+    exit 1
+fi

@@ -60,4 +60,11 @@ fi
 
 echo "glassask: no Hyprland config found under $HYPR_DIR; add this yourself:"
 printf '  o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
+case "${XDG_CURRENT_DESKTOP:-}" in
+    *KDE*)
+        echo "glassask: on KDE Plasma, add a custom shortcut instead:"
+        echo "           System Settings → Keyboard → Shortcuts → Add New → Command or Script"
+        echo "           command: glassask circle    shortcut: Super+Shift+Print"
+        ;;
+esac
 exit 1

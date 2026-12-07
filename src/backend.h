@@ -16,6 +16,7 @@
 
 class BridgeProcess;
 class ProviderClient;
+class QScreen;
 
 class Backend : public QObject {
     Q_OBJECT
@@ -208,6 +209,7 @@ private:
     BridgeProcess *m_authBridge = nullptr;
     QImage m_freeze;
     QImage m_preview;
+    QScreen *m_overlayScreen = nullptr;
     QVector<QPointF> m_points;
     QString m_error;
     QString m_answer;

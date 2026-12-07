@@ -4,7 +4,7 @@
 #include "theme.h"
 #include "translator.h"
 
-#include <QGuiApplication>
+#include <QApplication>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -78,7 +78,10 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    QGuiApplication app(argc, argv);
+    // QApplication, not QGuiApplication: the KDE platform theme backs
+    // Qt.labs.platform's tray icon with KStatusNotifierItem, which builds a
+    // QMenu and aborts without a QApplication instance.
+    QApplication app(argc, argv);
     app.setApplicationName("glassask");
     app.setApplicationVersion("0.1.0");
     app.setOrganizationName("glassask");

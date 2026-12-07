@@ -22,8 +22,14 @@ struct WindowPick {
     bool ok() const { return error.isEmpty() && rect.isValid() && rect.width() > 8 && rect.height() > 8; }
 };
 
-// Captures the monitor under the pointer with grim + hyprctl.
-CaptureResult captureMonitorUnderCursor(const QString &hyprctl = {}, const QString &grim = {});
+// Screen capture backend available in this session: "hyprland" (hyprctl +
+// grim), "spectacle" (KDE Plasma), or empty when neither is installed.
+QString captureBackendName();
+
+// Captures the monitor under the pointer. Hyprland uses grim + hyprctl; KDE
+// Plasma uses spectacle (installed by default on Plasma).
+CaptureResult captureMonitorUnderCursor(const QString &hyprctl = {}, const QString &grim = {},
+                                        const QString &spectacle = {});
 
 // Finds the most specific mapped window under the pointer (Hyprland clients).
 WindowPick windowUnderCursor(const QString &hyprctl = {});
