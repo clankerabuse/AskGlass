@@ -17,11 +17,11 @@ Window {
     property bool previewExpanded: false
     property real panelLocalX: 80
     property real panelLocalY: 80
-    property real panelLocalW: 372
-    property real panelLocalH: 184
+    property real panelLocalW: 460
+    property real panelLocalH: 280
     property bool panelInteracting: false
-    readonly property real compactPanelH: backend.hasHighlightedText ? 320 : 240
-    readonly property real chatPanelH: 420
+    readonly property real compactPanelH: backend.hasHighlightedText ? 340 : 220
+    readonly property real chatPanelH: 460
     readonly property bool selectingMode: backend.overlayVisible && !backend.hasPreview
     readonly property bool highlightMode: backend.selectionMode === 1
     readonly property bool hasTextSelection: backend.hasHighlightedText
@@ -59,12 +59,12 @@ Window {
     }
 
     function syncPanelFromBackend() {
-        const minW = backend.chatOpen ? 410 : 372
+        const minW = backend.chatOpen ? 480 : 460
         const minH = backend.chatOpen ? chatPanelH : compactPanelH
         panelLocalW = Math.max(minW, panelLocalW)
         panelLocalH = Math.max(minH, panelLocalH)
         if (!backend.chatOpen) {
-            panelLocalW = 372
+            panelLocalW = 460
             panelLocalH = compactPanelH
         }
         panelLocalX = backend.panelX
@@ -129,7 +129,7 @@ Window {
             if (!backend.hasPreview)
                 return
             if (backend.chatOpen) {
-                panelLocalW = Math.max(panelLocalW, 410)
+                panelLocalW = Math.max(panelLocalW, 480)
                 panelLocalH = Math.max(panelLocalH, chatPanelH)
                 panelLocalX = Math.min(panelLocalX, overlay.width - panelLocalW - 12)
                 panelLocalY = Math.min(panelLocalY, overlay.height - panelLocalH - 12)
@@ -217,29 +217,30 @@ Window {
     component QuietButton: Button {
         id: qbtn
         property bool primary: false
+        property int labelSize: 15
         flat: true
-        leftPadding: 14
-        rightPadding: 14
+        leftPadding: 18
+        rightPadding: 18
         topPadding: 0
         bottomPadding: 0
-        implicitHeight: 34
-        implicitWidth: Math.max(64, contentItem.implicitWidth + leftPadding + rightPadding)
+        implicitHeight: 50
+        implicitWidth: Math.max(72, contentItem.implicitWidth + leftPadding + rightPadding)
         contentItem: Text {
             text: qbtn.text
             color: "#F5F5FA"
-            font.pixelSize: 12
+            font.pixelSize: qbtn.labelSize
             font.weight: qbtn.primary ? Font.DemiBold : Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            radius: 10
-            border.width: 1
-            border.color: qbtn.visualFocus ? "#66FFFFFF" : "#14FFFFFF"
+            radius: 16
+            border.width: qbtn.visualFocus ? 1 : 0
+            border.color: "#66FFFFFF"
             color: {
                 if (qbtn.primary)
-                    return qbtn.down ? "#66FFFFFF" : (qbtn.hovered ? "#4DFFFFFF" : "#38FFFFFF")
-                return qbtn.down ? "#40FFFFFF" : (qbtn.hovered ? "#2EFFFFFF" : "#1FFFFFFF")
+                    return qbtn.down ? "#5AFFFFFF" : (qbtn.hovered ? "#4AFFFFFF" : "#3AFFFFFF")
+                return qbtn.down ? "#40FFFFFF" : (qbtn.hovered ? "#33FFFFFF" : "#26FFFFFF")
             }
         }
     }
@@ -908,7 +909,7 @@ Window {
             Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
             function clampPanel(syncMask) {
-                const minW = backend.chatOpen ? 410 : 320
+                const minW = backend.chatOpen ? 480 : 460
                 const minH = backend.chatOpen ? overlay.chatPanelH : overlay.compactPanelH
                 overlay.panelLocalW = Math.min(Math.max(minW, overlay.panelLocalW), overlay.width - 24)
                 overlay.panelLocalH = Math.min(Math.max(minH, overlay.panelLocalH), overlay.height - 80)
@@ -922,7 +923,7 @@ Window {
                 id: panelCol
                 anchors.fill: parent
                 anchors.margins: 12
-                spacing: 8
+                spacing: 10
 
                 // Draggable header
                 Item {
@@ -1010,23 +1011,23 @@ Window {
                                           ? qsTr("Chat")
                                           : (overlay.hasTextSelection ? qsTr("Extracted text") : qsTr("Selection"))
                                     color: "#F2F2F7"
-                                    font.pixelSize: 13
+                                    font.pixelSize: 15
                                     font.weight: Font.DemiBold
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                                 Rectangle {
                                     visible: backend.selectionKind.length > 0
-                                    radius: 6
+                                    radius: 8
                                     color: "#26FFFFFF"
-                                    height: 18
-                                    width: kindLabel.implicitWidth + 10
+                                    height: 20
+                                    width: kindLabel.implicitWidth + 12
                                     anchors.verticalCenter: parent.verticalCenter
                                     Text {
                                         id: kindLabel
                                         anchors.centerIn: parent
                                         text: backend.selectionKind
                                         color: "#E8E8ED"
-                                        font.pixelSize: 10
+                                        font.pixelSize: 11
                                         font.weight: Font.Medium
                                     }
                                 }
@@ -1036,7 +1037,7 @@ Window {
                                       ? (backend.model.length ? backend.model : backend.provider)
                                       : overlay.selectionSummary()
                                 color: "#B8E8E8ED"
-                                font.pixelSize: 11
+                                font.pixelSize: 12
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -1096,12 +1097,15 @@ Window {
                     }
                 }
 
-                Flow {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 8
+                    spacing: 10
                     z: 2
 
                     QuietButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        labelSize: 16
                         primary: true
                         text: qsTr("Search Image")
                         enabled: !backend.searching && !backend.ocrDetecting && !backend.streaming
@@ -1109,12 +1113,18 @@ Window {
                     }
 
                     QuietButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        labelSize: 16
                         text: backend.ocrDetecting ? qsTr("Extracting…") : qsTr("Extract Text")
                         enabled: !backend.searching && !backend.ocrDetecting && !backend.streaming
                         onClicked: backend.extractTextFromSelection()
                     }
 
                     QuietButton {
+                        Layout.fillWidth: true
+                        implicitHeight: 54
+                        labelSize: 16
                         text: qsTr("Copy Image")
                         enabled: !backend.searching && !backend.streaming
                         onClicked: backend.copyImage()
@@ -1194,23 +1204,23 @@ Window {
                 // Ask composer — reintroduced below the actions.
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-                    spacing: 8
+                    Layout.preferredHeight: 50
+                    spacing: 10
                     z: 3
 
                     TextField {
                         id: askField
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 38
+                        Layout.preferredHeight: 50
                         // Material animates its placeholder out of the rounded box;
                         // paint a static hint inside the field instead.
                         placeholderText: ""
                         enabled: !backend.streaming
                         color: "#F2F2F7"
-                        font.pixelSize: 13
+                        font.pixelSize: 15
                         verticalAlignment: TextInput.AlignVCenter
-                        leftPadding: 12
-                        rightPadding: 12
+                        leftPadding: 18
+                        rightPadding: 18
                         onAccepted: overlay.submitAskText()
                         Keys.onEscapePressed: (event) => {
                             overlay.handleEscape()
@@ -1223,25 +1233,25 @@ Window {
                             anchors.rightMargin: askField.rightPadding
                             anchors.verticalCenter: parent.verticalCenter
                             text: backend.chatOpen
-                                  ? qsTr("Follow up…")
-                                  : (overlay.hasTextSelection ? qsTr("Ask about this text…") : qsTr("Ask…"))
+                                  ? qsTr("Follow up...")
+                                  : (overlay.hasTextSelection ? qsTr("Ask about this text...") : qsTr("Ask..."))
                             color: "#99E8E8ED"
                             opacity: askField.enabled ? 1 : 0.4
                             elide: Text.ElideRight
-                            font.pixelSize: 13
+                            font.pixelSize: 15
                             visible: !askField.text.length && !askField.preeditText
                         }
                         background: Rectangle {
-                            radius: 10
-                            color: "#33FFFFFF"
-                            border.color: askField.activeFocus ? "#66FFFFFF" : "#22FFFFFF"
+                            radius: 16
+                            color: "#26FFFFFF"
+                            border.color: askField.activeFocus ? "#66FFFFFF" : "transparent"
                             border.width: 1
                         }
                     }
 
                     QuietButton {
                         primary: true
-                        implicitHeight: 38
+                        implicitHeight: 50
                         text: backend.streaming ? qsTr("Stop") : qsTr("Ask")
                         onClicked: {
                             if (backend.streaming)
@@ -1252,6 +1262,7 @@ Window {
                     }
 
                     IconButton {
+                        Layout.alignment: Qt.AlignVCenter
                         visible: backend.chatOpen
                         kind: "copy"
                         onClicked: backend.copyAnswer()

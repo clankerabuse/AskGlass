@@ -721,8 +721,8 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
     ++m_previewToken;
 
     const QRectF bounds = m_selection;
-    constexpr qreal panelW = 360;
-    constexpr qreal panelH = 280;
+    constexpr qreal panelW = 460;
+    constexpr qreal panelH = 300;
     constexpr qreal gap = 16;
 
     qreal x = bounds.right() + gap;
@@ -827,8 +827,8 @@ void Backend::finalizeHighlightSelection(qreal overlayWidth, qreal overlayHeight
         m_preview = Lasso::cropRect(m_freeze, imageRectFromOverlay(m_selection, overlayWidth, overlayHeight));
         ++m_previewToken;
 
-        constexpr qreal panelW = 360;
-        constexpr qreal panelH = 240;
+        constexpr qreal panelW = 460;
+        constexpr qreal panelH = 340;
         constexpr qreal gap = 16;
         const QRectF bounds = m_selection;
         qreal x = bounds.right() + gap;
