@@ -164,6 +164,10 @@ int main(int argc, char *argv[])
                      [](const QUrl &url) {
                          fprintf(stderr, "askglass: failed to create %s\n", qPrintable(url.toString()));
                      }, Qt::DirectConnection);
+    QObject::connect(&engine, &QQmlEngine::warnings, &app, [](const QList<QQmlError> &warnings) {
+        for (const QQmlError &error : warnings)
+            fprintf(stderr, "askglass: %s\n", qPrintable(error.toString()));
+    });
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;

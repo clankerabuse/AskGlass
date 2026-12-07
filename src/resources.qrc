@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="CircleOverlay.qml">CircleOverlay.qml</file>
         <file alias="GlassChrome.qml">GlassChrome.qml</file>
+        <file alias="SettingsWindow.qml">SettingsWindow.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="icons/close.svg">icons/close.svg</file>
         <file alias="icons/recircle.svg">icons/recircle.svg</file>

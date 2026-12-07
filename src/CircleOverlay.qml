@@ -20,7 +20,8 @@ Window {
     property real panelLocalW: 372
     property real panelLocalH: 184
     property bool panelInteracting: false
-    readonly property real compactPanelH: backend.hasHighlightedText ? 278 : 196
+    readonly property real compactPanelH: backend.hasHighlightedText ? 320 : 240
+    readonly property real chatPanelH: 420
     readonly property bool selectingMode: backend.overlayVisible && !backend.hasPreview
     readonly property bool highlightMode: backend.selectionMode === 1
     readonly property bool hasTextSelection: backend.hasHighlightedText
@@ -47,20 +48,25 @@ Window {
     }
 
     function syncInputRegion() {
-        console.log("FLOG syncInputRegion")
         if (!backend.overlayVisible) {
             backend.setOverlayInputRegion(overlay, false)
             return
         }
         // Keep the full frozen overlay interactive so resize handles, candidate chips,
         // the top mode pill, and click-outside redraw always work reliably on Wayland.
-        backend.configureOverlayWindow(overlay, true, backend.overlayScreen)
+        backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
         backend.setOverlayInputRegion(overlay, false)
     }
 
     function syncPanelFromBackend() {
-        panelLocalW = Math.max(372, panelLocalW)
-        panelLocalH = Math.max(compactPanelH, panelLocalH)
+        const minW = backend.chatOpen ? 410 : 372
+        const minH = backend.chatOpen ? chatPanelH : compactPanelH
+        panelLocalW = Math.max(minW, panelLocalW)
+        panelLocalH = Math.max(minH, panelLocalH)
+        if (!backend.chatOpen) {
+            panelLocalW = 372
+            panelLocalH = compactPanelH
+        }
         panelLocalX = backend.panelX
         panelLocalY = backend.panelY
         panelLocalX = Math.min(Math.max(12, panelLocalX), overlay.width - panelLocalW - 12)
@@ -68,12 +74,29 @@ Window {
         syncInputRegion()
     }
 
+    function submitAskText() {
+        const text = askField.text
+        if (!text.trim().length)
+            return
+        if (overlay.hasTextSelection && !backend.chatOpen)
+            backend.askHighlighted(text)
+        else
+            backend.submitAsk(text)
+        askField.text = ""
+    }
+
+    function selectionSummary() {
+        const r = backend.selectionRect
+        const size = Math.round(r.width) + "×" + Math.round(r.height)
+        return backend.selectionKind.length ? backend.selectionKind + " · " + size : size
+    }
+
     Connections {
         target: backend
         function onOverlayChanged() {
             if (backend.overlayVisible) {
                 backend.setOverlaySize(overlay.width, overlay.height)
-                backend.configureOverlayWindow(overlay, true, backend.overlayScreen)
+                backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
                 overlay.show()
                 overlay.raise()
                 Qt.callLater(overlay.grabKeys)
@@ -101,6 +124,25 @@ Window {
                 panelLocalH = Math.max(panelLocalH, compactPanelH)
                 panelLocalY = Math.min(Math.max(68, panelLocalY), overlay.height - panelLocalH - 12)
             }
+        }
+        function onChatChanged() {
+            if (!backend.hasPreview)
+                return
+            if (backend.chatOpen) {
+                panelLocalW = Math.max(panelLocalW, 410)
+                panelLocalH = Math.max(panelLocalH, chatPanelH)
+                panelLocalX = Math.min(panelLocalX, overlay.width - panelLocalW - 12)
+                panelLocalY = Math.min(panelLocalY, overlay.height - panelLocalH - 12)
+            }
+            Qt.callLater(overlay.syncInputRegion)
+        }
+        function onSettingsChanged() {
+            if (!backend.overlayVisible)
+                return
+            backend.configureOverlayWindow(overlay, !backend.settingsVisible, backend.overlayScreen)
+            if (!backend.settingsVisible)
+                Qt.callLater(overlay.grabKeys)
+            Qt.callLater(overlay.syncInputRegion)
         }
         function onCapturingChanged() {
             if (backend.overlayVisible && !backend.capturing && !backend.hasPreview)
@@ -176,26 +218,28 @@ Window {
         id: qbtn
         property bool primary: false
         flat: true
-        leftPadding: primary ? 13 : 10
-        rightPadding: primary ? 13 : 10
+        leftPadding: 14
+        rightPadding: 14
         topPadding: 0
         bottomPadding: 0
-        implicitHeight: 30
-        implicitWidth: Math.max(primary ? 54 : 46, contentItem.implicitWidth + leftPadding + rightPadding)
+        implicitHeight: 34
+        implicitWidth: Math.max(64, contentItem.implicitWidth + leftPadding + rightPadding)
         contentItem: Text {
             text: qbtn.text
-            color: "#F2F2F7"
+            color: "#F5F5FA"
             font.pixelSize: 12
             font.weight: qbtn.primary ? Font.DemiBold : Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
         }
         background: Rectangle {
-            radius: 9
+            radius: 10
+            border.width: 1
+            border.color: qbtn.visualFocus ? "#66FFFFFF" : "#14FFFFFF"
             color: {
                 if (qbtn.primary)
-                    return qbtn.down ? "#55FFFFFF" : (qbtn.hovered ? "#44FFFFFF" : "#33FFFFFF")
-                return qbtn.down ? "#33FFFFFF" : (qbtn.hovered ? "#28FFFFFF" : "#18FFFFFF")
+                    return qbtn.down ? "#66FFFFFF" : (qbtn.hovered ? "#4DFFFFFF" : "#38FFFFFF")
+                return qbtn.down ? "#40FFFFFF" : (qbtn.hovered ? "#2EFFFFFF" : "#1FFFFFFF")
             }
         }
     }
@@ -216,8 +260,8 @@ Window {
                 event.accepted = true
                 return
             }
-            // Don't hijack typing when the user is selecting text in the snippet box.
-            const typingInField = textSnippetArea.activeFocus
+            // Don't hijack typing when the user is editing text or the snippet box.
+            const typingInField = textSnippetArea.activeFocus || askField.activeFocus
             if (event.key === Qt.Key_Tab) {
                 backend.selectionMode = backend.selectionMode === 0 ? 1 : 0
                 event.accepted = true
@@ -864,8 +908,9 @@ Window {
             Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
             function clampPanel(syncMask) {
-                const minH = overlay.compactPanelH
-                overlay.panelLocalW = Math.min(Math.max(320, overlay.panelLocalW), overlay.width - 24)
+                const minW = backend.chatOpen ? 410 : 320
+                const minH = backend.chatOpen ? overlay.chatPanelH : overlay.compactPanelH
+                overlay.panelLocalW = Math.min(Math.max(minW, overlay.panelLocalW), overlay.width - 24)
                 overlay.panelLocalH = Math.min(Math.max(minH, overlay.panelLocalH), overlay.height - 80)
                 overlay.panelLocalX = Math.min(Math.max(12, overlay.panelLocalX), overlay.width - overlay.panelLocalW - 12)
                 overlay.panelLocalY = Math.min(Math.max(68, overlay.panelLocalY), overlay.height - overlay.panelLocalH - 12)
@@ -961,7 +1006,9 @@ Window {
                             Row {
                                 spacing: 6
                                 Label {
-                                    text: overlay.hasTextSelection ? qsTr("Extracted text") : qsTr("Selection")
+                                    text: backend.chatOpen
+                                          ? qsTr("Chat")
+                                          : (overlay.hasTextSelection ? qsTr("Extracted text") : qsTr("Selection"))
                                     color: "#F2F2F7"
                                     font.pixelSize: 13
                                     font.weight: Font.DemiBold
@@ -985,11 +1032,9 @@ Window {
                                 }
                             }
                             Label {
-                                text: {
-                                    const r = backend.selectionRect
-                                    const size = Math.round(r.width) + "×" + Math.round(r.height)
-                                    return backend.selectionKind.length ? backend.selectionKind + " · " + size : size
-                                }
+                                text: backend.chatOpen
+                                      ? (backend.model.length ? backend.model : backend.provider)
+                                      : overlay.selectionSummary()
                                 color: "#B8E8E8ED"
                                 font.pixelSize: 11
                                 elide: Text.ElideRight
@@ -999,8 +1044,13 @@ Window {
 
                         IconButton {
                             kind: "recircle"
-                            enabled: !backend.searching
+                            enabled: !backend.searching && !backend.streaming
                             onClicked: backend.clearSelection()
+                        }
+                        IconButton {
+                            kind: "settings"
+                            enabled: !backend.streaming
+                            onClicked: backend.settingsVisible = true
                         }
                         IconButton {
                             kind: "close"
@@ -1021,7 +1071,7 @@ Window {
 
                 // Extracted text from the highlighter or the Extract Text action.
                 ScrollView {
-                    visible: overlay.hasTextSelection
+                    visible: overlay.hasTextSelection && !backend.chatOpen
                     Layout.fillWidth: true
                     Layout.preferredHeight: visible ? Math.min(104, Math.max(44, textSnippetArea.contentHeight + 16)) : 0
                     clip: true
@@ -1048,55 +1098,164 @@ Window {
 
                 Flow {
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 8
                     z: 2
 
                     QuietButton {
-                        id: copyTextBtn
-                        visible: overlay.hasTextSelection
                         primary: true
-                        property bool justCopied: false
-                        text: justCopied ? qsTr("Copied!") : qsTr("Copy Text")
-                        onClicked: {
-                            backend.copyHighlightedText()
-                            justCopied = true
-                            copyResetTimer.restart()
-                        }
-                        Timer {
-                            id: copyResetTimer
-                            interval: 1200
-                            onTriggered: copyTextBtn.justCopied = false
-                        }
-                    }
-
-                    QuietButton {
-                        primary: !overlay.hasTextSelection
                         text: qsTr("Search Image")
-                        enabled: !backend.searching && !backend.ocrDetecting
+                        enabled: !backend.searching && !backend.ocrDetecting && !backend.streaming
                         onClicked: backend.searchImage()
                     }
 
                     QuietButton {
-                        visible: !overlay.hasTextSelection
                         text: backend.ocrDetecting ? qsTr("Extracting…") : qsTr("Extract Text")
-                        enabled: !backend.searching && !backend.ocrDetecting
+                        enabled: !backend.searching && !backend.ocrDetecting && !backend.streaming
                         onClicked: backend.extractTextFromSelection()
                     }
 
                     QuietButton {
                         text: qsTr("Copy Image")
-                        enabled: !backend.searching
+                        enabled: !backend.searching && !backend.streaming
                         onClicked: backend.copyImage()
                     }
                 }
 
-                Label {
-                    visible: !overlay.hasTextSelection
+                // Chat transcript for image and extracted-text asks.
+                ScrollView {
+                    id: chatScroll
+                    visible: backend.chatOpen
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: "#B8E8E8ED"
-                    font.pixelSize: 11
-                    text: qsTr("Search opens Google Lens in your browser. Extract Text reads the selection with OCR.")
+                    Layout.fillHeight: backend.chatOpen
+                    Layout.preferredHeight: backend.chatOpen ? -1 : 0
+                    Layout.maximumHeight: backend.chatOpen ? -1 : 0
+                    clip: true
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    z: 2
+
+                    Column {
+                        id: chatColumn
+                        width: chatScroll.availableWidth
+                        spacing: 8
+
+                        Repeater {
+                            model: backend.chatMessages
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: chatColumn.width
+                                height: bubbleText.implicitHeight + 16
+                                radius: 12
+                                color: modelData.role === "user" ? "#28FFFFFF" : "#14FFFFFF"
+
+                                Text {
+                                    id: bubbleText
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 8
+                                    text: modelData.text
+                                    color: "#F2F2F7"
+                                    wrapMode: Text.Wrap
+                                    textFormat: modelData.role === "assistant" ? Text.MarkdownText : Text.PlainText
+                                    font.pixelSize: 12
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            visible: backend.streaming || backend.answer.length > 0
+                            width: chatColumn.width
+                            height: liveText.implicitHeight + 16
+                            radius: 12
+                            color: "#14FFFFFF"
+
+                            Text {
+                                id: liveText
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                text: backend.answer.length ? backend.answer : qsTr("…")
+                                color: "#F2F2F7"
+                                wrapMode: Text.Wrap
+                                textFormat: Text.MarkdownText
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+
+                    Connections {
+                        target: backend
+                        function onAnswerChanged() { Qt.callLater(() => chatScroll.ScrollBar.vertical.position = 1.0) }
+                        function onChatChanged() { Qt.callLater(() => chatScroll.ScrollBar.vertical.position = 1.0) }
+                    }
+                }
+
+                // Ask composer — reintroduced below the actions.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 38
+                    spacing: 8
+                    z: 3
+
+                    TextField {
+                        id: askField
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 38
+                        // Material animates its placeholder out of the rounded box;
+                        // paint a static hint inside the field instead.
+                        placeholderText: ""
+                        enabled: !backend.streaming
+                        color: "#F2F2F7"
+                        font.pixelSize: 13
+                        verticalAlignment: TextInput.AlignVCenter
+                        leftPadding: 12
+                        rightPadding: 12
+                        onAccepted: overlay.submitAskText()
+                        Keys.onEscapePressed: (event) => {
+                            overlay.handleEscape()
+                            event.accepted = true
+                        }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: askField.leftPadding
+                            anchors.right: parent.right
+                            anchors.rightMargin: askField.rightPadding
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: backend.chatOpen
+                                  ? qsTr("Follow up…")
+                                  : (overlay.hasTextSelection ? qsTr("Ask about this text…") : qsTr("Ask…"))
+                            color: "#99E8E8ED"
+                            opacity: askField.enabled ? 1 : 0.4
+                            elide: Text.ElideRight
+                            font.pixelSize: 13
+                            visible: !askField.text.length && !askField.preeditText
+                        }
+                        background: Rectangle {
+                            radius: 10
+                            color: "#33FFFFFF"
+                            border.color: askField.activeFocus ? "#66FFFFFF" : "#22FFFFFF"
+                            border.width: 1
+                        }
+                    }
+
+                    QuietButton {
+                        primary: true
+                        implicitHeight: 38
+                        text: backend.streaming ? qsTr("Stop") : qsTr("Ask")
+                        onClicked: {
+                            if (backend.streaming)
+                                backend.cancelStream()
+                            else
+                                overlay.submitAskText()
+                        }
+                    }
+
+                    IconButton {
+                        visible: backend.chatOpen
+                        kind: "copy"
+                        onClicked: backend.copyAnswer()
+                    }
                 }
             }
 

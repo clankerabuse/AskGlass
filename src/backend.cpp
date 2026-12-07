@@ -1,16 +1,21 @@
 #include "backend.h"
 
+#include "bridge.h"
 #include "capture.h"
 #include "detect.h"
 #include "imagesearch.h"
 #include "lasso.h"
 #include "ocr.h"
+#include "opencodeauth.h"
+#include "provider.h"
+#include "secrets.h"
 #include "session.h"
 
 #include <LayerShellQt/Window>
 
 #include <QClipboard>
 #include <QCursor>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -19,6 +24,8 @@
 #include <QRegion>
 #include <QScreen>
 #include <QStandardPaths>
+#include <QUrl>
+#include <QUuid>
 #include <QtConcurrent>
 
 #include <algorithm>
@@ -26,6 +33,85 @@
 
 Backend::Backend(QObject *parent) : QObject(parent)
 {
+    m_settings = loadSettings();
+    m_client = new ProviderClient(&m_nam, this);
+    m_authBridge = new BridgeProcess(this);
+    connect(m_authBridge, &BridgeProcess::ndjson, this, [this](const QJsonObject &object) {
+        const QString type = object.value(QStringLiteral("type")).toString();
+        if (type == QLatin1String("login_url")) {
+            const QUrl url(object.value(QStringLiteral("url")).toString());
+            if (url.isValid())
+                QDesktopServices::openUrl(url);
+            return;
+        }
+        if (type != QLatin1String("login_ok"))
+            return;
+
+        if (m_settings.provider == QLatin1String("openai")) {
+            QJsonObject cred;
+            cred.insert(QStringLiteral("accessToken"), object.value(QStringLiteral("accessToken")).toString());
+            cred.insert(QStringLiteral("refreshToken"), object.value(QStringLiteral("refreshToken")).toString());
+            cred.insert(QStringLiteral("expiresAt"), object.value(QStringLiteral("expiresAt")).toVariant().toLongLong());
+            cred.insert(QStringLiteral("clientId"), object.value(QStringLiteral("clientId")).toString());
+            cred.insert(QStringLiteral("email"), object.value(QStringLiteral("email")).toString());
+            QString error;
+            if (!Secrets::store(QStringLiteral("openai_oauth"),
+                                QString::fromUtf8(QJsonDocument(cred).toJson(QJsonDocument::Compact)), &error)) {
+                setError(error);
+            } else {
+                m_accountLabel = object.value(QStringLiteral("email")).toString();
+                m_settings.authMode = QStringLiteral("oauth");
+                saveSettings(m_settings);
+                setError({});
+            }
+        }
+        m_signingIn = false;
+        reloadKeyStatus();
+        refreshModels();
+    });
+    connect(m_authBridge, &BridgeProcess::failed, this, [this](const QString &message) {
+        m_signingIn = false;
+        setError(message);
+        emit settingsChanged();
+    });
+    connect(m_authBridge, &BridgeProcess::finished, this, [this](int) {
+        if (m_signingIn) {
+            m_signingIn = false;
+            emit settingsChanged();
+        }
+    });
+    connect(m_client, &ProviderClient::modelsReady, this, [this](const QStringList &models) {
+        m_models = models;
+        if (!m_models.isEmpty() && !m_models.contains(m_settings.model)) {
+            m_settings.model = m_models.first();
+            saveSettings(m_settings);
+        }
+        emit modelsChanged();
+        emit settingsChanged();
+    });
+    connect(m_client, &ProviderClient::chunk, this, [this](const QString &text) {
+        m_answer += text;
+        emit answerChanged();
+        emit chatChanged();
+    });
+    connect(m_client, &ProviderClient::finished, this, [this] {
+        m_streaming = false;
+        if (!m_answer.isEmpty()) {
+            m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                      {QStringLiteral("text"), m_answer}});
+            m_answer.clear();
+        }
+        emit answerChanged();
+        emit chatChanged();
+    });
+    connect(m_client, &ProviderClient::failed, this, [this](const QString &message) {
+        m_streaming = false;
+        setError(message);
+        emit answerChanged();
+        emit chatChanged();
+    });
+    reloadKeyStatus();
+
     m_search = new ImageSearch(this);
     connect(m_search, &ImageSearch::launched, this, [this] {
         m_searching = false;
@@ -82,6 +168,108 @@ QVariantMap Backend::selectionRect() const
 QVariantMap Backend::marqueeRect() const
 {
     return rectToMap(m_selection);
+}
+
+QVariantList Backend::providerOptions() const
+{
+    QVariantList list;
+    for (const auto &endpoint : knownProviders())
+        list.append(QVariantMap{{"id", endpoint.id}, {"label", endpoint.label}});
+    return list;
+}
+
+void Backend::setSettingsVisible(bool visible)
+{
+    if (visible)
+        setError({});
+    if (m_settingsVisible == visible) {
+        if (visible)
+            emit settingsChanged();
+        return;
+    }
+    m_settingsVisible = visible;
+    emit settingsChanged();
+}
+
+void Backend::setProvider(const QString &provider)
+{
+    if (!m_settings.knownProviders().contains(provider) || m_settings.provider == provider)
+        return;
+    m_settings.provider = provider;
+    m_settings.model.clear();
+    m_models.clear();
+    reloadKeyStatus();
+    saveSettings(m_settings);
+    emit modelsChanged();
+    emit settingsChanged();
+}
+
+void Backend::setModel(const QString &model)
+{
+    if (m_settings.model == model)
+        return;
+    m_settings.model = model;
+    saveSettings(m_settings);
+    emit settingsChanged();
+}
+
+void Backend::setCustomBaseUrl(const QString &url)
+{
+    if (m_settings.customBaseUrl == url)
+        return;
+    m_settings.customBaseUrl = url;
+    saveSettings(m_settings);
+    emit settingsChanged();
+}
+
+void Backend::setAuthMode(const QString &mode)
+{
+    if ((mode != QLatin1String("apikey") && mode != QLatin1String("oauth")) || m_settings.authMode == mode)
+        return;
+    m_settings.authMode = mode;
+    saveSettings(m_settings);
+    reloadKeyStatus();
+    emit settingsChanged();
+}
+
+QString Backend::credentialForRequests(QString *error) const
+{
+    if (m_settings.provider == QLatin1String("openai") && m_settings.authMode == QLatin1String("oauth")) {
+        const QString raw = Secrets::lookup(QStringLiteral("openai_oauth"), error);
+        if (raw.isEmpty())
+            return {};
+        const QJsonObject cred = QJsonDocument::fromJson(raw.toUtf8()).object();
+        return cred.value(QStringLiteral("accessToken")).toString();
+    }
+    if (m_settings.provider == QLatin1String("opencode")) {
+        // Reuse the OpenCode CLI login first; a saved key is the fallback.
+        QString cliError;
+        const QString token = OpenCodeAuth::accessTokenFromCli(&cliError);
+        if (!token.isEmpty())
+            return token;
+        QString keyError;
+        const QString stored = Secrets::lookup(m_settings.provider, &keyError);
+        if (!stored.isEmpty())
+            return stored;
+        if (error)
+            *error = keyError.isEmpty() ? cliError : keyError;
+        return {};
+    }
+    return Secrets::lookup(m_settings.provider, error);
+}
+
+void Backend::reloadKeyStatus()
+{
+    if (m_settings.provider == QLatin1String("openai") && m_settings.authMode == QLatin1String("oauth")) {
+        m_keySet = Secrets::hasKey(QStringLiteral("openai_oauth"));
+        if (m_keySet && m_accountLabel.isEmpty()) {
+            const QJsonObject cred = QJsonDocument::fromJson(Secrets::lookup(QStringLiteral("openai_oauth")).toUtf8()).object();
+            m_accountLabel = cred.value(QStringLiteral("email")).toString();
+        }
+    } else {
+        m_keySet = Secrets::hasKey(m_settings.provider);
+    }
+    emit settingsChanged();
 }
 
 void Backend::setHelpVisible(bool visible)
@@ -141,6 +329,10 @@ void Backend::setError(const QString &message)
 
 void Backend::clearPreview()
 {
+    m_client->cancel();
+    m_streaming = false;
+    m_answer.clear();
+    m_chat.clear();
     m_preview = QImage();
     m_selection = QRectF();
     m_panelX = 0;
@@ -152,6 +344,8 @@ void Backend::clearPreview()
     m_detectedWordBoxes.clear();
     m_highlightedWordBoxes.clear();
     emit selectionChanged();
+    emit answerChanged();
+    emit chatChanged();
     emit highlightedTextChanged();
     emit wordBoxesChanged();
     emit candidateIndexChanged();
@@ -160,8 +354,13 @@ void Backend::clearPreview()
 void Backend::startCircle()
 {
     setError({});
+    m_client->cancel();
+    m_streaming = false;
+    m_answer.clear();
     m_searching = false;
     emit searchingChanged();
+    emit answerChanged();
+    emit chatChanged();
     m_selection = QRectF();
     m_dragStart = QPointF();
     m_dragEnd = QPointF();
@@ -230,6 +429,9 @@ void Backend::startCircle()
 
 void Backend::dismiss()
 {
+    m_client->cancel();
+    m_streaming = false;
+    m_answer.clear();
     m_searching = false;
     emit searchingChanged();
     m_overlayVisible = false;
@@ -246,6 +448,10 @@ void Backend::dismiss()
     m_fullOcrReady = false;
     clearPreview();
     setError({});
+    if (m_settingsVisible) {
+        m_settingsVisible = false;
+        emit settingsChanged();
+    }
     if (m_helpVisible) {
         m_helpVisible = false;
         emit helpChanged();
@@ -258,8 +464,11 @@ void Backend::dismiss()
 
 void Backend::beginSelection(qreal x, qreal y)
 {
-    if (!m_overlayVisible || m_searching || m_capturing)
+    if (!m_overlayVisible || m_searching || m_capturing || m_streaming)
         return;
+    m_answer.clear();
+    emit answerChanged();
+    emit chatChanged();
     m_dragStart = QPointF(x, y);
     m_dragEnd = m_dragStart;
     m_selection = QRectF();
@@ -535,6 +744,10 @@ void Backend::finalizeSelection(qreal overlayWidth, qreal overlayHeight)
 
 void Backend::clearSelection()
 {
+    m_client->cancel();
+    m_streaming = false;
+    m_answer.clear();
+    m_chat.clear();
     m_selection = QRectF();
     m_dragStart = QPointF();
     m_dragEnd = QPointF();
@@ -552,6 +765,8 @@ void Backend::clearSelection()
     emit overlayChanged();
     emit dragChanged();
     emit selectionChanged();
+    emit answerChanged();
+    emit chatChanged();
     emit highlightedTextChanged();
     emit wordBoxesChanged();
     emit candidateIndexChanged();
@@ -716,6 +931,146 @@ void Backend::copyHighlightedText()
         clipboard->setText(m_highlightedText);
 }
 
+void Backend::askHighlighted(const QString &prompt)
+{
+    if (m_highlightedText.isEmpty() || m_preview.isNull())
+        return;
+    const QString context = m_highlightedText;
+    submitAsk(prompt + QStringLiteral("\n\n") + context);
+}
+
+void Backend::submitAsk(const QString &prompt)
+{
+    if (!m_overlayVisible || m_streaming || m_preview.isNull())
+        return;
+    const QString trimmed = prompt.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    setError({});
+    m_answer.clear();
+
+    QString keyError;
+    const QString apiKey = credentialForRequests(&keyError);
+    if (apiKey.isEmpty()) {
+        if (!keyError.isEmpty())
+            setError(keyError);
+        setSettingsVisible(true);
+        return;
+    }
+
+    const QByteArray png = Lasso::toPng(m_preview);
+    if (png.isEmpty()) {
+        setError(tr("Could not encode the selected region."));
+        return;
+    }
+
+    m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("user")},
+                              {QStringLiteral("text"), trimmed}});
+    m_streaming = true;
+    emit answerChanged();
+    emit chatChanged();
+    const bool useResponses = m_settings.provider == QLatin1String("openai")
+                              && m_settings.authMode == QLatin1String("oauth");
+    m_client->streamAsk(m_settings.provider, apiKey, m_settings.customBaseUrl, m_settings.model, trimmed, png,
+                        useResponses);
+}
+
+void Backend::cancelStream()
+{
+    m_client->cancel();
+    m_streaming = false;
+    if (!m_answer.isEmpty()) {
+        m_chat.append(QVariantMap{{QStringLiteral("role"), QStringLiteral("assistant")},
+                                  {QStringLiteral("text"), m_answer}});
+        m_answer.clear();
+    }
+    emit answerChanged();
+    emit chatChanged();
+}
+
+void Backend::saveApiKey(const QString &apiKey)
+{
+    QString error;
+    if (apiKey.trimmed().isEmpty()) {
+        setError(tr("Paste an API key first."));
+        return;
+    }
+    if (!Secrets::store(m_settings.provider, apiKey.trimmed(), &error)) {
+        setError(error);
+        return;
+    }
+    m_settings.authMode = QStringLiteral("apikey");
+    m_accountLabel.clear();
+    saveSettings(m_settings);
+    setError({});
+    reloadKeyStatus();
+}
+
+void Backend::clearApiKey()
+{
+    QString error;
+    Secrets::clear(m_settings.provider, &error);
+    Secrets::clear(QStringLiteral("openai_oauth"), &error);
+    m_accountLabel.clear();
+    reloadKeyStatus();
+}
+
+void Backend::signInWithProvider()
+{
+    if (m_signingIn || m_authBridge->isRunning())
+        return;
+    if (!m_settings.supportsOAuth()) {
+        setError(tr("This provider only supports API keys."));
+        return;
+    }
+    setError({});
+    m_signingIn = true;
+    emit settingsChanged();
+    if (m_settings.provider == QLatin1String("openai")) {
+        m_authBridge->start(QStringLiteral("openai-oauth.mjs"),
+                            {QStringLiteral("login"), QUuid::createUuid().toString(QUuid::WithoutBraces)});
+    }
+}
+
+void Backend::refreshModels()
+{
+    QString error;
+    const QString apiKey = credentialForRequests(&error);
+    if (apiKey.isEmpty()) {
+        m_models.clear();
+        emit modelsChanged();
+        return;
+    }
+    m_client->listModels(m_settings.provider, apiKey, m_settings.customBaseUrl);
+}
+
+void Backend::savePreferences()
+{
+    QString error;
+    if (!saveSettings(m_settings, &error))
+        setError(error);
+    else
+        setError({});
+}
+
+void Backend::copyAnswer()
+{
+    QString text = m_answer;
+    if (text.isEmpty()) {
+        for (int i = m_chat.size() - 1; i >= 0; --i) {
+            const QVariantMap row = m_chat.at(i).toMap();
+            if (row.value(QStringLiteral("role")).toString() == QLatin1String("assistant")) {
+                text = row.value(QStringLiteral("text")).toString();
+                break;
+            }
+        }
+    }
+    if (text.isEmpty())
+        return;
+    if (QClipboard *clipboard = QGuiApplication::clipboard())
+        clipboard->setText(text);
+}
+
 void Backend::copyImage()
 {
     if (m_preview.isNull())
@@ -749,6 +1104,9 @@ QString Backend::checkJson() const
     object.insert("tesseract", !QStandardPaths::findExecutable("tesseract").isEmpty());
     object.insert("tessdata", QFile::exists(QStringLiteral("/usr/share/tessdata/eng.traineddata")));
     object.insert("lens", true);
+    object.insert("provider", m_settings.provider);
+    object.insert("model", m_settings.model);
+    object.insert("keySet", Secrets::hasKey(m_settings.provider));
     return QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
@@ -767,6 +1125,24 @@ void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboa
                                             ? LayerShellQt::Window::KeyboardInteractivityExclusive
                                             : LayerShellQt::Window::KeyboardInteractivityOnDemand);
         layer->setScope(QStringLiteral("askglass"));
+        layer->setExclusiveZone(-1);
+        if (screen) {
+            layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);
+            layer->setScreen(screen);
+        }
+    }
+}
+
+void Backend::configureSettingsWindow(QObject *windowObject, QScreen *screen)
+{
+    auto *quick = qobject_cast<QQuickWindow *>(windowObject);
+    if (!quick)
+        return;
+    if (auto *layer = LayerShellQt::Window::get(quick)) {
+        layer->setLayer(LayerShellQt::Window::LayerOverlay);
+        layer->setAnchors(LayerShellQt::Window::Anchors());
+        layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityExclusive);
+        layer->setScope(QStringLiteral("askglass-settings"));
         layer->setExclusiveZone(-1);
         if (screen) {
             layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);

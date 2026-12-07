@@ -1,8 +1,9 @@
 # AskGlass
 
-Text extractor and image searcher for [Omarchy](https://omarchy.org) and KDE
-Plasma: hit a hotkey, freeze the screen, select what matters, then copy the text
-or send the selection to Google Lens in your default browser.
+Text extractor, image searcher, and model asker for
+[Omarchy](https://omarchy.org) and KDE Plasma: hit a hotkey, freeze the screen,
+select what matters, then ask about it, copy the text, or send it to Google Lens
+in your default browser.
 
 Inspired by Pixel’s circle-to-search flow, with a classic screenshot box
 selection.
@@ -15,10 +16,12 @@ selection.
   to images and objects)
 - Highlighter mode: drag a box across text, get the text (Tesseract OCR, dark
   mode aware)
+- **Ask** — type a question under the actions and send the selection plus your
+  prompt to the configured provider (OpenAI, Anthropic, Gemini, OpenRouter,
+  OpenCode, or a custom OpenAI-compatible endpoint)
 - **Search Image** opens a local launcher page in your browser, which uploads
   the selection to Google Lens and shows the reverse-image-search results
-- **Extract Text** runs OCR on any selection; **Copy Text** and **Copy Image**
-  keep everything local
+- **Extract Text** runs OCR on any selection; **Copy Image** keeps media local
 - Tray daemon + CLI
 - Follows the Omarchy theme or KDE color scheme
 
@@ -29,9 +32,11 @@ AskGlass runs on **Omarchy / Hyprland** and **KDE Plasma 6 (Wayland)**.
 - Hyprland: `grim`
 - KDE Plasma 6: `spectacle`, `xdg-desktop-portal-kde`, and `layer-shell-qt`
   (KWin supports layer shell)
-- Both: Qt 6, `layer-shell-qt`, OpenCV
-  (`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and Tesseract +
-  Leptonica (with `tessdata` installed) for OCR.
+- Both: Qt 6, `layer-shell-qt`, `libsecret` (provider keys live in the Secret
+  Service), OpenCV (`opencv_saliency`, `opencv_ximgproc`, `opencv_geometry`), and
+  Tesseract + Leptonica (with `tessdata` installed) for OCR.
+- Optional: Node.js for **Sign in with ChatGPT**; OpenCode can reuse the CLI
+  login instead.
 
 X11 and Plasma 5 are not supported.
 
@@ -103,10 +108,15 @@ already taken, Plasma shows the shortcut as unbound there.
 2. Press your bind (or tray → Box to search).
 3. Drag a box around the subject, or click an object to snap to it.
 4. Choose an action in the panel:
+   - **Ask** — type a question in the field under the buttons. The selection
+     (plus the highlighted text, when there is one) goes to the provider chosen
+     in **Settings** (tray → Settings, or the gear in the panel).
    - **Search Image** — uploads the selection to Google Lens and opens the
-     results in your browser. Enter does the same.
+     results in your browser. Enter does the same when the ask field is not
+     focused.
    - **Extract Text** — reads the selection with Tesseract (or press `E`).
-   - **Copy Text** / **Copy Image** — keep the result on your clipboard.
+   - **Copy Image** — puts the selected image on the clipboard. Select text in
+     the snippet or press `Ctrl+C` to copy extracted text.
 5. Escape dismisses.
 
 A press without a drag is a click-to-snap; a drag crops exactly the rectangle you
@@ -131,7 +141,7 @@ across the text, and copy the extracted snippet.
 | --- | --- |
 | Drag | Draw a box to crop |
 | Click | Snap to the object / image / text block under the pointer |
-| Enter | Search the selection on Google Lens |
+| Enter | Ask when the field is focused, otherwise search the selection on Google Lens |
 | E | Extract text from the selection |
 | H / Tab | Toggle the text highlighter |
 | Ctrl+C | Copy extracted text, otherwise the selection image |
@@ -142,22 +152,19 @@ across the text, and copy the extracted snippet.
 
 Screenshots stay in memory while the overlay is open. Nothing leaves the machine
 until you choose **Search Image**, which uploads that one selection to Google
-Lens so you can use reverse image search. OCR and clipboard actions are local.
-See [docs/PRIVACY.md](docs/PRIVACY.md).
-
-## AI code is parked
-
-The previous LLM/provider integration is kept in the tree for later, but it is
-not built or exposed. See [docs/AI-PARKED.md](docs/AI-PARKED.md) for the file
-list and how to bring it back.
+Lens, or send an **Ask**, which sends the selection and prompt to the provider
+you configured. OCR and clipboard actions are local. Provider keys are stored in
+the desktop Secret Service via libsecret. See
+[docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Architecture
 
 `src/backend.cpp` owns the overlay session. `src/capture.cpp` uses `grim` +
 `hyprctl` on Hyprland and Spectacle on KDE. `src/lasso.cpp` crops the selected
 rectangle. `src/detect.cpp` snaps clicks to objects, and `src/ocr.cpp` extracts
-text. `src/imagesearch.cpp` performs the Google Lens upload. QML is the overlay
-only.
+text. `src/imagesearch.cpp` performs the Google Lens upload.
+`src/provider.cpp` streams asks to the configured model, and
+`src/secrets.cpp` keeps keys in the Secret Service. QML is the overlay only.
 
 ## License
 
