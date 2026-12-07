@@ -1,5 +1,5 @@
 {
-  "name": "glassask-helpers",
+  "name": "askglass-helpers",
   "private": true,
   "type": "module",
   "engines": { "node": ">=22" },

@@ -6,6 +6,6 @@
   uploads only the selected rectangle to Google Lens. OCR and clipboard actions
   never touch the network.
 - The overlay uses the Wayland layer shell when available so input stays with
-  GlassAsk until Escape.
+  AskGlass until Escape.
 - Report issues in the project tracker. Do not paste private screenshots into bug
   reports.

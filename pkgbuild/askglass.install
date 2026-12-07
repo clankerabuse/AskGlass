@@ -1,13 +1,13 @@
 post_install() {
   # Runs as root, so the bind is added per-user afterwards.
   cat <<'EOF'
-==> GlassAsk's hotkey is SUPER + SHIFT + PRINT. Bind it as your own user:
+==> AskGlass's hotkey is SUPER + SHIFT + PRINT. Bind it as your own user:
 
-      glassask-install-bind
+      askglass-install-bind
 
     That is idempotent and will not clobber an existing bind (--force overrides).
     Or add the line yourself to ~/.config/hypr/bindings.lua:
-      o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
+      o.bind("SUPER + SHIFT + PRINT", "AskGlass", "askglass circle")
     then reload Hyprland (hyprctl reload).
 EOF
 }

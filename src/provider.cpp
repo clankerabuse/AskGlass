@@ -94,7 +94,7 @@ void ProviderClient::listModels(const QString &providerId, const QString &apiKey
     QString extraHeader, extraValue;
     if (endpoint.id == "openrouter") {
         extraHeader = "HTTP-Referer";
-        extraValue = "https://github.com/glassask/glassask";
+        extraValue = "https://github.com/clankerabuse/AskGlass";
     }
     listOpenAiCompatible(url, apiKey, extraHeader, extraValue);
 }
@@ -204,7 +204,7 @@ void ProviderClient::listOpenCode(const QString &apiKey)
     // Go plans list their own catalogue; this is the set the key can actually call.
     QNetworkRequest request(QUrl("https://opencode.ai/inference/go/v1/models"));
     request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
-    request.setRawHeader("User-Agent", "glassask/" + QCoreApplication::applicationVersion().toUtf8());
+    request.setRawHeader("User-Agent", "askglass/" + QCoreApplication::applicationVersion().toUtf8());
     m_reply = m_nam->get(request);
     connect(m_reply, &QNetworkReply::finished, this, [this] {
         QNetworkReply *reply = m_reply;
@@ -275,7 +275,7 @@ void ProviderClient::streamAsk(const QString &providerId, const QString &apiKey,
     QString extraHeader, extraValue;
     if (endpoint.id == "openrouter") {
         extraHeader = "HTTP-Referer";
-        extraValue = "https://github.com/glassask/glassask";
+        extraValue = "https://github.com/clankerabuse/AskGlass";
     }
     streamOpenAiChat(QUrl(baseUrl(endpoint, customBaseUrl) + "/chat/completions"), apiKey, model, prompt, pngImage,
                      extraHeader, extraValue);
@@ -300,7 +300,7 @@ void ProviderClient::streamOpenAiChat(const QUrl &url, const QString &apiKey, co
     request.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     // Console monitors client traffic and expects a real client user agent.
-    request.setRawHeader("User-Agent", "glassask/" + QCoreApplication::applicationVersion().toUtf8());
+    request.setRawHeader("User-Agent", "askglass/" + QCoreApplication::applicationVersion().toUtf8());
     if (!extraHeader.isEmpty())
         request.setRawHeader(extraHeader.toUtf8(), extraValue.toUtf8());
     m_sseBuffer.clear();

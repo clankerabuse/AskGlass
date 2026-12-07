@@ -3,7 +3,7 @@
 #include <QByteArray>
 #include <QString>
 
-// Reads OpenCode credentials from the CLI's auth export so GlassAsk can reuse
+// Reads OpenCode credentials from the CLI's auth export so AskGlass can reuse
 // the login the user already has instead of asking for another API key.
 namespace OpenCodeAuth {
 

@@ -126,7 +126,7 @@ void assertNear(const QRect &bounds, const QRect &target)
 
 } // namespace
 
-class GlassAskTests : public QObject {
+class AskGlassTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -580,48 +580,48 @@ private slots:
 
     void ocrLightMode()
     {
-        QImage image = renderTextPage({"Hello GlassAsk World", "Second line here"}, Qt::white, Qt::black);
+        QImage image = renderTextPage({"Hello AskGlass World", "Second line here"}, Qt::white, Qt::black);
         const OcrResult r = recognizeTextRegions(image);
         QVERIFY(r.ok());
         QVERIFY(r.words.size() >= 4);
         QVERIFY(r.lines.size() >= 2);
-        QVERIFY(r.fullText.contains("GlassAsk", Qt::CaseInsensitive));
+        QVERIFY(r.fullText.contains("AskGlass", Qt::CaseInsensitive));
         for (const OcrWord &w : r.words)
             QVERIFY(w.box.isValid());
     }
 
     void ocrDarkMode()
     {
-        QImage image = renderTextPage({"Hello GlassAsk World", "Second line here"}, QColor("#141418"),
+        QImage image = renderTextPage({"Hello AskGlass World", "Second line here"}, QColor("#141418"),
                                       QColor("#E8E8ED"));
         const OcrResult r = recognizeTextRegions(image);
         QVERIFY(r.ok());
-        QVERIFY(r.fullText.contains("GlassAsk", Qt::CaseInsensitive));
+        QVERIFY(r.fullText.contains("AskGlass", Qt::CaseInsensitive));
     }
 
     void ocrHighlighterStroke()
     {
-        const QString line1 = "Hello GlassAsk World";
+        const QString line1 = "Hello AskGlass World";
         const QString line2 = "Second line here";
         QImage image = renderTextPage({line1, line2}, Qt::white, Qt::black);
         const OcrResult r = recognizeTextRegions(image);
         QVERIFY(r.ok());
 
-        const QPointF start = wordCenter(image, line1, "GlassAsk");
+        const QPointF start = wordCenter(image, line1, "AskGlass");
         const QPointF end = wordCenter(image, line1, "World");
         QVERIFY(!start.isNull());
         QVERIFY(!end.isNull());
         const QVector<QPointF> stroke{start, end};
 
         const QString text = extractHighlightedText(r, stroke, 14.0);
-        QCOMPARE(text, QString("GlassAsk World"));
+        QCOMPARE(text, QString("AskGlass World"));
         const QVector<QRect> boxes = matchedWordBoxes(r, stroke, 14.0);
         QCOMPARE(boxes.size(), 2);
     }
 
     void ocrBoxHighlighterSelection()
     {
-        const QString line1 = "Hello GlassAsk World";
+        const QString line1 = "Hello AskGlass World";
         const QString line2 = "Second line here";
         QImage image = renderTextPage({line1, line2}, Qt::white, Qt::black);
         const OcrResult r = recognizeTextRegions(image);
@@ -629,32 +629,32 @@ private slots:
 
         QRect selection;
         for (const OcrWord &word : r.words) {
-            if (word.text == "GlassAsk" || word.text == "World")
+            if (word.text == "AskGlass" || word.text == "World")
                 selection = selection.isNull() ? word.box : selection.united(word.box);
         }
         QVERIFY(!selection.isNull());
 
         const QString text = extractHighlightedTextInRect(r, selection);
-        QCOMPARE(text, QString("GlassAsk World"));
+        QCOMPARE(text, QString("AskGlass World"));
         QCOMPARE(matchedWordBoxesInRect(r, selection).size(), 2);
     }
 
     void ocrMultiLineSpan()
     {
-        const QString line1 = "Hello GlassAsk World";
+        const QString line1 = "Hello AskGlass World";
         const QString line2 = "Second line here";
         QImage image = renderTextPage({line1, line2}, Qt::white, Qt::black);
         const OcrResult r = recognizeTextRegions(image);
         QVERIFY(r.ok());
 
-        const QPointF start = wordCenter(image, line1, "GlassAsk");
+        const QPointF start = wordCenter(image, line1, "AskGlass");
         const QPointF end = wordCenter(image, line2, "here");
         QVERIFY(!start.isNull());
         QVERIFY(!end.isNull());
         const QVector<QPointF> stroke{start, QPointF((start.x() + end.x()) / 2, (start.y() + end.y()) / 2), end};
 
         const QString text = extractHighlightedText(r, stroke, 18.0);
-        QVERIFY2(text.contains("GlassAsk", Qt::CaseInsensitive), qPrintable(text));
+        QVERIFY2(text.contains("AskGlass", Qt::CaseInsensitive), qPrintable(text));
         QVERIFY2(text.contains("line", Qt::CaseInsensitive), qPrintable(text));
     }
 
@@ -745,25 +745,25 @@ private slots:
 
     void ocrMultiLinePartialSpan()
     {
-        const QString line1 = "Hello GlassAsk World";
+        const QString line1 = "Hello AskGlass World";
         const QString line2 = "Second line here";
         QImage image = renderTextPage({line1, line2}, Qt::white, Qt::black);
         const OcrResult r = recognizeTextRegions(image);
         QVERIFY(r.ok());
 
-        const QPointF start = wordCenter(image, line1, "GlassAsk");
+        const QPointF start = wordCenter(image, line1, "AskGlass");
         const QPointF end = wordCenter(image, line2, "line");
         const QVector<QPointF> stroke{start, end};
 
         const QString text = extractHighlightedText(r, stroke, 14.0);
-        QCOMPARE(text, QString("GlassAsk World\nSecond line"));
+        QCOMPARE(text, QString("AskGlass World\nSecond line"));
         const QVector<QRect> boxes = matchedWordBoxes(r, stroke, 14.0);
         QCOMPARE(boxes.size(), 4);
     }
 
     void ocrRoiCoordinatesNotDoubleShifted()
     {
-        QImage image = renderTextPage({"Hello GlassAsk World", "Second line here"}, Qt::white, Qt::black);
+        QImage image = renderTextPage({"Hello AskGlass World", "Second line here"}, Qt::white, Qt::black);
         const QRect roi(80, 90, 560, 160);
         const OcrResult r = recognizeTextRegions(image, roi);
         QVERIFY(r.ok());
@@ -812,11 +812,11 @@ private:
         const QFontMetrics fm(font);
         const int before = fm.horizontalAdvance(line.left(line.indexOf(word)));
         const int w = fm.horizontalAdvance(word);
-        const int lineIndex = (line == "Hello GlassAsk World" ? 0 : 1);
+        const int lineIndex = (line == "Hello AskGlass World" ? 0 : 1);
         const int y = 140 + lineIndex * 60;
         return QPointF(100 + before + w / 2.0, y - fm.ascent() / 2.0);
     }
 };
 
-QTEST_MAIN(GlassAskTests)
-#include "glassask_tests.moc"
+QTEST_MAIN(AskGlassTests)
+#include "askglass_tests.moc"

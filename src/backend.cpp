@@ -30,7 +30,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     connect(m_search, &ImageSearch::launched, this, [this] {
         m_searching = false;
         emit searchingChanged();
-        qInfo() << "glassask: opened Google Lens in the browser";
+        qInfo() << "askglass: opened Google Lens in the browser";
         // The glass is a layer-shell overlay, so it would otherwise stay on top
         // of the browser we just opened.
         dismiss();
@@ -38,7 +38,7 @@ Backend::Backend(QObject *parent) : QObject(parent)
     connect(m_search, &ImageSearch::failed, this, [this](const QString &message) {
         m_searching = false;
         emit searchingChanged();
-        qWarning() << "glassask: Google Lens search failed:" << message;
+        qWarning() << "askglass: Google Lens search failed:" << message;
         setError(message);
     });
 }
@@ -180,7 +180,7 @@ void Backend::startCircle()
 
     const Desktop desktop = detectDesktop();
     if (desktop == Desktop::Unknown) {
-        setError(tr("GlassAsk supports Hyprland and KDE Plasma (Wayland)."));
+        setError(tr("AskGlass supports Hyprland and KDE Plasma (Wayland)."));
         emit capturingChanged();
         emit overlayChanged();
         return;
@@ -731,7 +731,7 @@ void Backend::searchImage()
     setError({});
     m_searching = true;
     emit searchingChanged();
-    qInfo() << "glassask: searching selection" << m_preview.size();
+    qInfo() << "askglass: searching selection" << m_preview.size();
     m_search->search(m_preview);
 }
 
@@ -766,7 +766,7 @@ void Backend::configureOverlayWindow(QObject *windowObject, bool exclusiveKeyboa
         layer->setKeyboardInteractivity(exclusiveKeyboard
                                             ? LayerShellQt::Window::KeyboardInteractivityExclusive
                                             : LayerShellQt::Window::KeyboardInteractivityOnDemand);
-        layer->setScope(QStringLiteral("glassask"));
+        layer->setScope(QStringLiteral("askglass"));
         layer->setExclusiveZone(-1);
         if (screen) {
             layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);

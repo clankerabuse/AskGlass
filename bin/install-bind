@@ -1,14 +1,14 @@
 #!/bin/sh
-# Wire GlassAsk's default hotkey into the user's Hyprland config.
+# Wire AskGlass's default hotkey into the user's Hyprland config.
 #
-# Idempotent: if a GlassAsk bind already exists, or the key is already bound to
+# Idempotent: if a AskGlass bind already exists, or the key is already bound to
 # something else, nothing is written. Run with --force to add ours anyway.
 set -eu
 
 KEY="SUPER + SHIFT + PRINT"
 CONF_KEY="SUPER SHIFT, PRINT"
-LABEL="GlassAsk"
-COMMAND="glassask circle"
+LABEL="AskGlass"
+COMMAND="askglass circle"
 FORCE=0
 [ "${1:-}" = "--force" ] && FORCE=1
 
@@ -21,44 +21,44 @@ reload() {
 }
 
 if [ -f "$LUA_CONF" ]; then
-    if grep -q 'glassask circle' "$LUA_CONF"; then
-        echo "glassask: GlassAsk is already bound in $LUA_CONF — leaving it alone."
+    if grep -q 'askglass circle' "$LUA_CONF"; then
+        echo "askglass: AskGlass is already bound in $LUA_CONF — leaving it alone."
         exit 0
     fi
     if grep -q 'SUPER + SHIFT + PRINT' "$LUA_CONF" && [ "$FORCE" -eq 0 ]; then
-        echo "glassask: $KEY is already bound to something else in $LUA_CONF."
-        echo "glassask: edit that line, or re-run with --force to add ours too."
+        echo "askglass: $KEY is already bound to something else in $LUA_CONF."
+        echo "askglass: edit that line, or re-run with --force to add ours too."
         exit 1
     fi
     {
-        printf '\n-- GlassAsk: select-to-search. Added by bin/install-bind.\n'
+        printf '\n-- AskGlass: select-to-search. Added by bin/install-bind.\n'
         printf 'o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
     } >>"$LUA_CONF"
-    echo "glassask: bound $KEY to \"$COMMAND\" in $LUA_CONF"
+    echo "askglass: bound $KEY to \"$COMMAND\" in $LUA_CONF"
     reload
     exit 0
 fi
 
 if [ -f "$CONF" ]; then
-    if grep -q 'glassask circle' "$CONF"; then
-        echo "glassask: GlassAsk is already bound in $CONF — leaving it alone."
+    if grep -q 'askglass circle' "$CONF"; then
+        echo "askglass: AskGlass is already bound in $CONF — leaving it alone."
         exit 0
     fi
     if grep -Eq "^[[:space:]]*bind[a-z]*[[:space:]]*=[[:space:]]*${CONF_KEY}," "$CONF" && [ "$FORCE" -eq 0 ]; then
-        echo "glassask: $KEY is already bound to something else in $CONF."
-        echo "glassask: edit that line, or re-run with --force to add ours too."
+        echo "askglass: $KEY is already bound to something else in $CONF."
+        echo "askglass: edit that line, or re-run with --force to add ours too."
         exit 1
     fi
     {
-        printf '\n# GlassAsk: select-to-search. Added by bin/install-bind.\n'
+        printf '\n# AskGlass: select-to-search. Added by bin/install-bind.\n'
         printf 'bind = %s, exec, %s\n' "$CONF_KEY" "$COMMAND"
     } >>"$CONF"
-    echo "glassask: bound $KEY to \"$COMMAND\" in $CONF"
+    echo "askglass: bound $KEY to \"$COMMAND\" in $CONF"
     reload
     exit 0
 fi
 
-echo "glassask: no Hyprland config found under $HYPR_DIR."
+echo "askglass: no Hyprland config found under $HYPR_DIR."
 
 KDE=0
 case "${XDG_CURRENT_DESKTOP:-}" in
@@ -67,13 +67,13 @@ esac
 [ -n "${KDE_FULL_SESSION:-}" ] && KDE=1
 
 if [ "$KDE" -eq 0 ]; then
-    echo "glassask: add this yourself to your Hyprland config:"
+    echo "askglass: add this yourself to your Hyprland config:"
     printf '  o.bind("%s", "%s", "%s")\n' "$KEY" "$LABEL" "$COMMAND"
     exit 1
 fi
 
 # KDE Plasma: install a KWin script that calls the daemon over D-Bus.
-KWIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/scripts/glassask"
+KWIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/kwin/scripts/askglass"
 KWIN_META="$KWIN_DIR/metadata.json"
 KWIN_MAIN="$KWIN_DIR/contents/code/main.js"
 
@@ -90,23 +90,23 @@ elif command -v qdbus >/dev/null 2>&1; then
     QDBUS=qdbus
 fi
 
-if [ -f "$KWIN_META" ] && ! grep -q '"Id": "glassask"' "$KWIN_META" && [ "$FORCE" -eq 0 ]; then
-    echo "glassask: $KWIN_DIR already exists and is not ours — leaving it alone."
-    echo "glassask: re-run with --force to replace it."
+if [ -f "$KWIN_META" ] && ! grep -q '"Id": "askglass"' "$KWIN_META" && [ "$FORCE" -eq 0 ]; then
+    echo "askglass: $KWIN_DIR already exists and is not ours — leaving it alone."
+    echo "askglass: re-run with --force to replace it."
     exit 1
 fi
 
-if [ -f "$KWIN_MAIN" ] && grep -q 'GlassaskCircle' "$KWIN_MAIN" && [ "$FORCE" -eq 0 ]; then
-    echo "glassask: GlassAsk's KWin script is already installed in $KWIN_DIR — leaving it alone."
+if [ -f "$KWIN_MAIN" ] && grep -q 'AskGlassCircle' "$KWIN_MAIN" && [ "$FORCE" -eq 0 ]; then
+    echo "askglass: AskGlass's KWin script is already installed in $KWIN_DIR — leaving it alone."
 else
     mkdir -p "$KWIN_DIR/contents/code"
     cat >"$KWIN_META" <<'EOF'
 {
     "KPackageStructure": "KWin/Script",
     "KPlugin": {
-        "Id": "glassask",
-        "Name": "GlassAsk",
-        "Description": "Select a region to extract text or search an image with GlassAsk",
+        "Id": "askglass",
+        "Name": "AskGlass",
+        "Description": "Select a region to extract text or search an image with AskGlass",
         "Version": "0.1.0",
         "License": "MIT"
     },
@@ -114,29 +114,29 @@ else
 }
 EOF
     cat >"$KWIN_MAIN" <<'EOF'
-// GlassAsk: select-to-search. Added by bin/install-bind.
-function glassaskCircle() {
-    callDBus("org.glassask", "/glassask", "org.glassask", "circle");
+// AskGlass: select-to-search. Added by bin/install-bind.
+function askglassCircle() {
+    callDBus("org.askglass", "/askglass", "org.askglass", "circle");
 }
 if (typeof registerShortcut === "function") {
-    registerShortcut("GlassaskCircle", "GlassAsk — Select to search", "Meta+Shift+Print", glassaskCircle);
+    registerShortcut("AskGlassCircle", "AskGlass — Select to search", "Meta+Shift+Print", askglassCircle);
 } else if (typeof KWin !== "undefined" && KWin.registerShortcut) {
-    KWin.registerShortcut("GlassaskCircle", "GlassAsk — Select to search", "Meta+Shift+Print", glassaskCircle);
+    KWin.registerShortcut("AskGlassCircle", "AskGlass — Select to search", "Meta+Shift+Print", askglassCircle);
 }
 EOF
-    echo "glassask: installed KWin script in $KWIN_DIR"
+    echo "askglass: installed KWin script in $KWIN_DIR"
 fi
 
 if [ -n "$KWCONFIG" ]; then
-    "$KWCONFIG" --file kwinrc --group Plugins --key glassaskEnabled true
+    "$KWCONFIG" --file kwinrc --group Plugins --key askglassEnabled true
 else
-    echo "glassask: kwriteconfig6 not found; enable the GlassAsk KWin script in System Settings."
+    echo "askglass: kwriteconfig6 not found; enable the AskGlass KWin script in System Settings."
 fi
 if [ -n "$QDBUS" ]; then
     "$QDBUS" org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
 fi
 
-echo "glassask: if the shortcut is not active yet, log out and back in — KWin loads new scripts at startup."
-echo "glassask: manual fallback: System Settings → Shortcuts → Add New → Command or Script →"
-echo "glassask:   enter \"$COMMAND\" → assign $KEY."
+echo "askglass: if the shortcut is not active yet, log out and back in — KWin loads new scripts at startup."
+echo "askglass: manual fallback: System Settings → Shortcuts → Add New → Command or Script →"
+echo "askglass:   enter \"$COMMAND\" → assign $KEY."
 exit 0

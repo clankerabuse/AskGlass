@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=GlassAsk
+Name=AskGlass
 Comment=Select a screen region to extract its text or search it on Google Lens
-Exec=glassask
-Icon=glassask
+Exec=askglass
+Icon=askglass
 Terminal=false
 Categories=Utility;TrayIcon;
-StartupWMClass=glassask
+StartupWMClass=askglass

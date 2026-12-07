@@ -47,8 +47,8 @@ export async function signIn({hostId,previous,openBrowser,signal}){
     const url=new URL(req.url,'http://127.0.0.1');
     if(req.method!=='GET'||url.pathname!=='/auth/callback'){res.writeHead(404);res.end('Not found');return;}
     if(consumed){res.writeHead(409);res.end('Already received');return;}
-    try{const value=validateCallback(url,attempt,previous?.clientId);consumed=true;res.end('Sign-in received. You can close this tab and return to Glass Ask.');resolveCallback(value);}
-    catch(error){res.writeHead(400);res.end('Sign-in could not be validated. Return to Glass Ask.');if(url.searchParams.get('state')===attempt.state){consumed=true;rejectCallback(error);}}
+    try{const value=validateCallback(url,attempt,previous?.clientId);consumed=true;res.end('Sign-in received. You can close this tab and return to Ask Glass.');resolveCallback(value);}
+    catch(error){res.writeHead(400);res.end('Sign-in could not be validated. Return to Ask Glass.');if(url.searchParams.get('state')===attempt.state){consumed=true;rejectCallback(error);}}
   });
   const abort=()=>rejectCallback(Error('Sign-in cancelled.'));
   signal?.addEventListener('abort',abort,{once:true});
@@ -56,7 +56,7 @@ export async function signIn({hostId,previous,openBrowser,signal}){
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
     const redirect=`http://127.0.0.1:${server.address().port}/auth/callback`;
     const params=new URLSearchParams({client_id:previous?.clientId||'dynamic_agent_client',ext_agent_host_id:hostId,response_type:'code',redirect_uri:redirect,scope:SCOPE,resource:RESOURCE,state:attempt.state,nonce:attempt.nonce,code_challenge_method:'S256',code_challenge:attempt.challenge});
-    if(!previous)params.set('agent_name_hint','Glass Ask');
+    if(!previous)params.set('agent_name_hint','Ask Glass');
     if(previous?.id_token)params.set('id_token_hint',previous.id_token);
     if(previous?.email)params.set('login_hint',previous.email);
     timer=setTimeout(()=>rejectCallback(Error('Sign-in timed out. Please try again.')),180000);

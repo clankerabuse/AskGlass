@@ -8,7 +8,7 @@ Window {
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     visible: false
-    title: "glassask"
+    title: "askglass"
     width: Screen.width
     height: Screen.height
 

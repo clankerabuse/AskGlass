@@ -33,16 +33,16 @@ BridgeProcess::BridgeProcess(QObject *parent) : QObject(parent)
 
 QString BridgeProcess::helpersDir() const
 {
-    // Dev tree: <repo>/build/glassask → <repo>/helpers
+    // Dev tree: <repo>/build/askglass → <repo>/helpers
     const QDir appDir(QCoreApplication::applicationDirPath());
     const QString sibling = appDir.absoluteFilePath(QStringLiteral("../helpers"));
     if (QFileInfo::exists(sibling + "/openai-oauth.mjs"))
         return QFileInfo(sibling).absoluteFilePath();
-    // Installed beside binary or under /usr/share/glassask/helpers
-    const QString share = QStringLiteral("/usr/share/glassask/helpers");
+    // Installed beside binary or under /usr/share/askglass/helpers
+    const QString share = QStringLiteral("/usr/share/askglass/helpers");
     if (QFileInfo::exists(share + "/openai-oauth.mjs"))
         return share;
-    const QString local = QDir::homePath() + "/.local/share/glassask/helpers";
+    const QString local = QDir::homePath() + "/.local/share/askglass/helpers";
     if (QFileInfo::exists(local + "/openai-oauth.mjs"))
         return local;
     return sibling;

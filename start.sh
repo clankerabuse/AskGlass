@@ -1,15 +1,15 @@
 #!/bin/sh
-# Start the GlassAsk tray daemon, building it first if needed.
+# Start the AskGlass tray daemon, building it first if needed.
 #
 #   ./start.sh          start the tray daemon
 #   ./start.sh circle   open the selection overlay
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-BIN="$ROOT/build/glassask"
+BIN="$ROOT/build/askglass"
 
 if [ ! -x "$BIN" ]; then
-    echo "glassask: no build found, building first..."
+    echo "askglass: no build found, building first..."
     "$ROOT/bin/build"
 fi
 
@@ -18,7 +18,7 @@ fi
 # works without installing the package first.
 DATA="$ROOT/build/xdg-data"
 mkdir -p "$DATA/applications"
-cp "$ROOT/pkgbuild/glassask.desktop" "$DATA/applications/glassask.desktop"
+cp "$ROOT/pkgbuild/askglass.desktop" "$DATA/applications/askglass.desktop"
 export XDG_DATA_DIRS="$DATA:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
 exec "$BIN" "$@"

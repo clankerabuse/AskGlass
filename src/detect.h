@@ -1,6 +1,6 @@
 #pragma once
 
-// Multi-cue object / text / region detection for GlassAsk.
+// Multi-cue object / text / region detection for AskGlass.
 // Prefers rectangular on-screen images/cards, detects distinct icons/objects,
 // recognizes text blocks, and snaps a loose lasso without over-reaching.
 // Requires OpenCV 5 (core/imgproc/imgcodecs).

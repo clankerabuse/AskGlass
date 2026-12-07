@@ -1,10 +1,10 @@
-pkgname=glassask
+pkgname=askglass
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='Select a screen region to extract its text or search it on Google Lens'
 arch=('x86_64' 'aarch64')
 license=('MIT')
-install=glassask.install
+install=askglass.install
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'layer-shell-qt' 'grim' 'spectacle' 'xdg-desktop-portal' 'opencv' 'tesseract')
 makedepends=('gcc' 'make' 'pkgconf')
 source=()
@@ -17,9 +17,9 @@ build() {
 
 package() {
   cd "$startdir/.."
-  install -Dm755 build/glassask "$pkgdir/usr/bin/glassask"
-  install -Dm755 "$startdir/../bin/install-bind" "$pkgdir/usr/bin/glassask-install-bind"
+  install -Dm755 build/askglass "$pkgdir/usr/bin/askglass"
+  install -Dm755 "$startdir/../bin/install-bind" "$pkgdir/usr/bin/askglass-install-bind"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/glassask.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/glassask.svg"
-  install -Dm644 "$startdir/glassask.desktop" "$pkgdir/usr/share/applications/glassask.desktop"
+  install -Dm644 "$startdir/askglass.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/askglass.svg"
+  install -Dm644 "$startdir/askglass.desktop" "$pkgdir/usr/share/applications/askglass.desktop"
 }

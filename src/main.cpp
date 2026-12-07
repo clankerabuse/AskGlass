@@ -1,4 +1,4 @@
-// glassask — select a screen region to extract its text or search it on Google Lens.
+// askglass — select a screen region to extract its text or search it on Google Lens.
 
 #include "backend.h"
 #include "theme.h"
@@ -20,12 +20,12 @@
 
 namespace {
 
-class GlassAskAdaptor : public QDBusAbstractAdaptor {
+class AskGlassAdaptor : public QDBusAbstractAdaptor {
     Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.glassask")
+    Q_CLASSINFO("D-Bus Interface", "org.askglass")
 
 public:
-    explicit GlassAskAdaptor(Backend *backend) : QDBusAbstractAdaptor(backend), m_backend(backend) {}
+    explicit AskGlassAdaptor(Backend *backend) : QDBusAbstractAdaptor(backend), m_backend(backend) {}
 
 public slots:
     Q_SCRIPTABLE void circle() { m_backend->startCircle(); }
@@ -58,7 +58,7 @@ private:
 bool sendToRunning(const QString &command)
 {
     QLocalSocket socket;
-    socket.connectToServer(QStringLiteral("glassask.sock"));
+    socket.connectToServer(QStringLiteral("askglass.sock"));
     if (!socket.waitForConnected(200))
         return false;
     socket.write(command.toUtf8() + '\n');
@@ -87,20 +87,20 @@ int main(int argc, char *argv[])
 
     if (command == "help") {
         fprintf(stdout,
-                "glassask — select a region to extract text or search it on Google Lens\n\n"
+                "askglass — select a region to extract text or search it on Google Lens\n\n"
                 "Usage:\n"
-                "  glassask              Start the tray daemon\n"
-                "  glassask circle       Freeze the screen and select a region\n"
-                "  glassask check --json Print dependency status as JSON\n");
+                "  askglass              Start the tray daemon\n"
+                "  askglass circle       Freeze the screen and select a region\n"
+                "  askglass check --json Print dependency status as JSON\n");
         return 0;
     }
 
     QApplication app(argc, argv);
-    app.setApplicationName("glassask");
+    app.setApplicationName("askglass");
     app.setApplicationVersion("0.1.0");
-    app.setOrganizationName("glassask");
-    app.setDesktopFileName("glassask");
-    app.setWindowIcon(QIcon::fromTheme("glassask"));
+    app.setOrganizationName("askglass");
+    app.setDesktopFileName("askglass");
+    app.setWindowIcon(QIcon::fromTheme("askglass"));
     app.setQuitOnLastWindowClosed(false);
     QQuickStyle::setStyle("Material");
 
@@ -119,10 +119,10 @@ int main(int argc, char *argv[])
         return 0;
     }
 
-    QLocalServer::removeServer(QStringLiteral("glassask.sock"));
+    QLocalServer::removeServer(QStringLiteral("askglass.sock"));
     QLocalServer server;
-    if (!server.listen(QStringLiteral("glassask.sock"))) {
-        fprintf(stderr, "glassask: could not start single-instance server: %s\n",
+    if (!server.listen(QStringLiteral("askglass.sock"))) {
+        fprintf(stderr, "askglass: could not start single-instance server: %s\n",
                 qPrintable(server.errorString()));
     } else {
         QObject::connect(&server, &QLocalServer::newConnection, &backend, [&] {
@@ -138,13 +138,13 @@ int main(int argc, char *argv[])
         });
     }
 
-    new GlassAskAdaptor(&backend);
+    new AskGlassAdaptor(&backend);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
-        if (!bus.registerService(QStringLiteral("org.glassask")))
-            fprintf(stderr, "glassask: could not register D-Bus service org.glassask\n");
-        if (!bus.registerObject(QStringLiteral("/glassask"), &backend, QDBusConnection::ExportAdaptors))
-            fprintf(stderr, "glassask: could not register D-Bus object /glassask\n");
+        if (!bus.registerService(QStringLiteral("org.askglass")))
+            fprintf(stderr, "askglass: could not register D-Bus service org.askglass\n");
+        if (!bus.registerObject(QStringLiteral("/askglass"), &backend, QDBusConnection::ExportAdaptors))
+            fprintf(stderr, "askglass: could not register D-Bus object /askglass\n");
     }
 
     Translator translator;
@@ -154,7 +154,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
-    engine.addImageProvider(QStringLiteral("glassask"), new FreezeImageProvider(&backend));
+    engine.addImageProvider(QStringLiteral("askglass"), new FreezeImageProvider(&backend));
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
@@ -162,7 +162,7 @@ int main(int argc, char *argv[])
     // daemon used to exit(1) silently when a QML file failed to compile.
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [](const QUrl &url) {
-                         fprintf(stderr, "glassask: failed to create %s\n", qPrintable(url.toString()));
+                         fprintf(stderr, "askglass: failed to create %s\n", qPrintable(url.toString()));
                      }, Qt::DirectConnection);
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
     if (engine.rootObjects().isEmpty())

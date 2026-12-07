@@ -68,7 +68,7 @@ CaptureResult captureMonitorUnderCursor(const QString &hyprctlPath, const QStrin
     const QString hyprctl = hyprctlPath.isEmpty() ? QStandardPaths::findExecutable("hyprctl") : hyprctlPath;
     const QString grim = grimPath.isEmpty() ? QStandardPaths::findExecutable("grim") : grimPath;
     if (hyprctl.isEmpty()) {
-        result.error = QObject::tr("hyprctl was not found. GlassAsk needs Hyprland.");
+        result.error = QObject::tr("hyprctl was not found. AskGlass needs Hyprland.");
         return result;
     }
     if (grim.isEmpty()) {
@@ -93,7 +93,7 @@ CaptureResult captureMonitorUnderCursor(const QString &hyprctlPath, const QStrin
         return result;
     }
 
-    QTemporaryFile file(QDir::tempPath() + "/glassask-XXXXXX.png");
+    QTemporaryFile file(QDir::tempPath() + "/askglass-XXXXXX.png");
     file.setAutoRemove(true);
     if (!file.open()) {
         result.error = QObject::tr("Could not create a temporary capture file.");
@@ -127,7 +127,7 @@ CaptureResult captureKde(const CaptureTarget &target)
         return result;
     }
 
-    QTemporaryFile file(QDir::tempPath() + "/glassask-XXXXXX.png");
+    QTemporaryFile file(QDir::tempPath() + "/askglass-XXXXXX.png");
     file.setAutoRemove(true);
     if (!file.open()) {
         result.error = QObject::tr("Could not create a temporary capture file.");
@@ -176,7 +176,7 @@ WindowPick windowUnderCursor(const QString &hyprctlPath)
     }
     const QString hyprctl = hyprctlPath.isEmpty() ? QStandardPaths::findExecutable("hyprctl") : hyprctlPath;
     if (hyprctl.isEmpty()) {
-        result.error = QObject::tr("hyprctl was not found. GlassAsk needs Hyprland.");
+        result.error = QObject::tr("hyprctl was not found. AskGlass needs Hyprland.");
         return result;
     }
 

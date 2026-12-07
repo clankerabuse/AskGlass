@@ -10,7 +10,7 @@ Window {
     minimumWidth: 400
     minimumHeight: 420
     visible: false
-    title: qsTr("GlassAsk Settings")
+    title: qsTr("AskGlass Settings")
     color: "#F2F2F7"
     // Layer-shell surfaces are frameless by nature; decorations and
     // stay-on-top hints never apply (the layer does the stacking).
@@ -66,7 +66,7 @@ Window {
         RowLayout {
             Layout.fillWidth: true
             Label {
-                text: qsTr("GlassAsk")
+                text: qsTr("AskGlass")
                 font.weight: Font.DemiBold
                 font.pixelSize: 22
                 color: "#1C1C1E"

@@ -68,12 +68,12 @@ public:
     qreal panelY() const { return m_panelY; }
     QString previewUrl() const
     {
-        return hasPreview() ? QStringLiteral("image://glassask/preview/%1").arg(m_previewToken) : QString();
+        return hasPreview() ? QStringLiteral("image://askglass/preview/%1").arg(m_previewToken) : QString();
     }
     QString error() const { return m_error; }
     QString freezeUrl() const
     {
-        return !m_freeze.isNull() ? QStringLiteral("image://glassask/freeze/%1").arg(m_freezeToken) : QString();
+        return !m_freeze.isNull() ? QStringLiteral("image://askglass/freeze/%1").arg(m_freezeToken) : QString();
     }
     int freezeToken() const { return m_freezeToken; }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Thin CLI over the original Glass Ask Sign-in-with-ChatGPT flow.
+// Thin CLI over the original Ask Glass Sign-in-with-ChatGPT flow.
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { signIn, refresh } from './openai-siwc-lib.mjs';

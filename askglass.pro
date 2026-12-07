@@ -2,7 +2,7 @@ QT += core gui widgets qml quick quickcontrols2 dbus concurrent
 
 CONFIG += c++17 release link_pkgconfig
 PKGCONFIG += tesseract lept
-TARGET = glassask
+TARGET = askglass
 TEMPLATE = app
 
 # Layer-shell overlay on Wayland (Omarchy / Hyprland).

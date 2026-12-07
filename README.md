@@ -1,4 +1,4 @@
-# GlassAsk
+# AskGlass
 
 Text extractor and image searcher for [Omarchy](https://omarchy.org) and KDE
 Plasma: hit a hotkey, freeze the screen, select what matters, then copy the text
@@ -24,7 +24,7 @@ selection.
 
 ## Requirements
 
-GlassAsk runs on **Omarchy / Hyprland** and **KDE Plasma 6 (Wayland)**.
+AskGlass runs on **Omarchy / Hyprland** and **KDE Plasma 6 (Wayland)**.
 
 - Hyprland: `grim`
 - KDE Plasma 6: `spectacle`, `xdg-desktop-portal-kde`, and `layer-shell-qt`
@@ -40,9 +40,9 @@ X11 and Plasma 5 are not supported.
 ```sh
 ./bin/build
 ./bin/test
-./build/glassask          # tray daemon
-./build/glassask circle   # overlay
-./build/glassask check --json
+./build/askglass          # tray daemon
+./build/askglass circle   # overlay
+./build/askglass check --json
 ```
 
 Or use the convenience launcher, which builds first if needed:
@@ -60,9 +60,9 @@ Install into the launcher:
 
 ### If changes don't show up
 
-GlassAsk is single-instance. An older copy already running — for example the
-installed `/usr/bin/glassask` started from the app menu — will keep receiving
-the hotkey and overlay commands even if you rebuilt `build/glassask`. Quit it
+AskGlass is single-instance. An older copy already running — for example the
+installed `/usr/bin/askglass` started from the app menu — will keep receiving
+the hotkey and overlay commands even if you rebuilt `build/askglass`. Quit it
 from the tray menu first, then start the fresh build:
 
 ```sh
@@ -73,7 +73,7 @@ Or reinstall with `./bin/install` and relaunch from the app menu.
 
 ## Hotkey
 
-GlassAsk's default binding is **`SUPER + SHIFT + PRINT`** — `./bin/install` wires it
+AskGlass's default binding is **`SUPER + SHIFT + PRINT`** — `./bin/install` wires it
 up for you, and you can re-run it on its own any time:
 
 ```sh
@@ -84,22 +84,22 @@ up for you, and you can re-run it on its own any time:
 On Hyprland it appends this line to `~/.config/hypr/bindings.lua`:
 
 ```lua
-o.bind("SUPER + SHIFT + PRINT", "GlassAsk", "glassask circle")
+o.bind("SUPER + SHIFT + PRINT", "AskGlass", "askglass circle")
 ```
 
 (`SUPER + PRINT` stays Omarchy’s color picker.) Point the key somewhere else by
-editing that line; `install-bind` will not touch an existing GlassAsk bind.
+editing that line; `install-bind` will not touch an existing AskGlass bind.
 
 On KDE Plasma, `install-bind` installs and enables a small KWin script that calls
-the running daemon over D-Bus (`org.glassask`). KWin loads new scripts at
+the running daemon over D-Bus (`org.askglass`). KWin loads new scripts at
 startup, so if the shortcut doesn't work immediately, log out and back in. You
 can always set it manually: **System Settings → Shortcuts → Add New → Command or
-Script**, enter `glassask circle`, and assign `Meta+Shift+Print`. If the key is
+Script**, enter `askglass circle`, and assign `Meta+Shift+Print`. If the key is
 already taken, Plasma shows the shortcut as unbound there.
 
 ## Use it
 
-1. Start GlassAsk once (app launcher or `glassask`) so the tray daemon is running.
+1. Start AskGlass once (app launcher or `askglass`) so the tray daemon is running.
 2. Press your bind (or tray → Box to search).
 3. Drag a box around the subject, or click an object to snap to it.
 4. Choose an action in the panel:

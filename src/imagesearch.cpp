@@ -19,7 +19,7 @@ QString pagePath()
     QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (dir.isEmpty())
         dir = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-    dir += QStringLiteral("/glassask");
+    dir += QStringLiteral("/askglass");
     QDir().mkpath(dir);
     return dir + QStringLiteral("/lens-") + QUuid::createUuid().toString(QUuid::WithoutBraces)
            + QStringLiteral(".html");
@@ -66,7 +66,7 @@ QByteArray ImageSearch::pageHtml(const QByteArray &png)
     html.reserve(png.size() * 2 + 1024);
     html += "<!doctype html>\n"
             "<html><head><meta charset=\"utf-8\">\n"
-            "<title>GlassAsk — Google Lens</title>\n"
+            "<title>AskGlass — Google Lens</title>\n"
             "<style>body{font:14px system-ui,sans-serif;margin:2rem;color:#222}</style>\n"
             "</head><body>\n"
             "<p>Opening Google Lens…</p>\n"
@@ -80,7 +80,7 @@ QByteArray ImageSearch::pageHtml(const QByteArray &png)
     html += png.toBase64();
     html += "\";\n"
             "const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));\n"
-            "const file = new File([bytes], \"glassask-selection.png\", {type: \"image/png\"});\n"
+            "const file = new File([bytes], \"askglass-selection.png\", {type: \"image/png\"});\n"
             "const transfer = new DataTransfer();\n"
             "transfer.items.add(file);\n"
             "document.getElementById(\"lens-image\").files = transfer.files;\n"
@@ -141,7 +141,7 @@ void ImageSearch::search(const QImage &image)
     }
     file.close();
 
-    qInfo() << "glassask: opening Google Lens page" << m_pagePath << page.size() << "bytes";
+    qInfo() << "askglass: opening Google Lens page" << m_pagePath << page.size() << "bytes";
     if (!openInBrowser(m_pagePath)) {
         cleanup();
         emit failed(tr("Could not open the Google Lens page in your browser."));

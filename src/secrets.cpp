@@ -12,7 +12,7 @@ namespace {
 const SecretSchema *schema()
 {
     static SecretSchema s = {};
-    s.name = "io.glassask.ApiKey";
+    s.name = "io.askglass.ApiKey";
     s.flags = SECRET_SCHEMA_NONE;
     s.attributes[0] = {"provider", SECRET_SCHEMA_ATTRIBUTE_STRING};
     s.attributes[1] = {nullptr, SECRET_SCHEMA_ATTRIBUTE_STRING};
@@ -26,7 +26,7 @@ namespace Secrets {
 bool store(const QString &providerId, const QString &apiKey, QString *error)
 {
     GError *gerror = nullptr;
-    const bool ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "GlassAsk API key",
+    const bool ok = secret_password_store_sync(schema(), SECRET_COLLECTION_DEFAULT, "AskGlass API key",
                                                apiKey.toUtf8().constData(), nullptr, &gerror, "provider",
                                                providerId.toUtf8().constData(), nullptr);
     if (!ok) {
